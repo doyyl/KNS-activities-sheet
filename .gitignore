@@ -1,0 +1,21 @@
+# Data stays off GitHub: staff names, hours, customer orders
+.DS_Store
+/activity sheet/
+/*.csv
+app/data/
+*.db
+*.db-shm
+*.db-wal
+*.xlsx
+*.xlsm
+*.xlsb
+*.tsv
+
+# Secrets and local tooling
+.secrets.env
+.env*
+.vercel
+node_modules/
+__pycache__/
+cloud/supabase/.temp
+cloud/supabase/migrations/*_import_data.sql

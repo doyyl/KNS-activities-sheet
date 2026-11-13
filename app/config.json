@@ -1,0 +1,91 @@
+{
+  "site_name": "MDC10 Operation Activity — INSTH / Styrenix Off-site",
+  "port": 8080,
+  "admin_pin": "1234",
+  "default_employee_pin": "1234",
+  "employee_source": "../activity sheet/Time Styrenix Offsite.xlsx",
+
+  "work_types": [
+    {"key": "wh",      "icon": "🏭", "en": "Warehouse (WH)",     "th": "งานคลังสินค้า"},
+    {"key": "packing", "icon": "📦", "en": "Packing",            "th": "งานแพ็คกิ้ง / บรรจุ"},
+    {"key": "support", "icon": "🤝", "en": "Support Other Site", "th": "ช่วยงานไซด์อื่น"},
+    {"key": "other",   "icon": "☕", "en": "Other",              "th": "พัก / ธุรการ / อบรม / อื่นๆ", "small": true}
+  ],
+
+  "activities": [
+    {"key": "loading_pallets", "en": "Loading pallets", "th": "โหลดสินค้าพาเลท", "group": "12001 - Warehouse", "eorder": true, "needs_customer": true, "type": "wh", "trips": true, "flow": "out"},
+    {"key": "unloading_pallets", "en": "Unloading Pallets", "th": "ขนลงสินค้าพาเลท", "group": "12001 - Warehouse", "eorder": true, "needs_customer": true, "type": "wh", "trips": true, "flow": "in"},
+    {"key": "putaway_rack", "en": "Put away to rack", "th": "เก็บสินค้าขึ้น Rack", "group": "12001 - Warehouse", "needs_customer": true, "qty": {"en": "Pallets", "th": "จำนวนพาเลท", "required": true, "integer": true}, "type": "wh", "trips": true},
+    {"key": "preparation", "en": "Preparation", "th": "เตรียมสินค้า (พีแพ)", "group": "12001 - Warehouse", "eorder": true, "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "packaging_loading", "en": "Packaging Material Loading", "th": "โหลดแพ็คเกจจิ้ง", "group": "12001 - Warehouse", "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "packaging_unloading", "en": "Packaging Unloading", "th": "ขนลงแพ็คเกจจิ้ง", "group": "12001 - Warehouse", "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "inventory", "en": "Inventory", "th": "ตรวจนับสต็อก", "group": "12001 - Warehouse", "needs_customer": "optional", "type": "wh", "trips": true},
+    {"key": "loading_loose_bag", "en": "Loading Loose bag", "th": "โหลดลูส", "group": "12006 - Bulking / Bagslitting / Loose bags", "eorder": true, "needs_customer": true, "type": "wh", "trips": true, "flow": "out"},
+    {"key": "unloading_loose_bag", "en": "Unloading Loose bag", "th": "ขนลงลูส", "group": "12006 - Bulking / Bagslitting / Loose bags", "needs_customer": true, "type": "wh", "trips": true, "flow": "in"},
+    {"key": "relabeling", "en": "Relabeling", "th": "ติดฉลากใหม่", "group": "12002 - Added value warehouse (SE)", "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "repalletizing", "en": "Repalletizing", "th": "เปลี่ยนพาเลท", "group": "12002 - Added value warehouse (SE)", "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "rewrapping", "en": "Rewrapping", "th": "พันฟิล์มใหม่", "group": "12002 - Added value warehouse (SE)", "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "se_misc", "en": "Miscellaneous", "th": "งานพิเศษอื่นๆ", "group": "12002 - Added value warehouse (SE)", "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "wipe_off", "en": "Wipe off", "th": "เช็ดทำความสะอาดสินค้า", "group": "12002 - Added value warehouse (SE)", "needs_customer": true, "type": "wh", "trips": true},
+    {"key": "ffs_bagging", "en": "FFS bagging", "th": "บรรจุ FFS", "group": "13007 - FFS bagging", "needs_customer": true, "type": "packing", "trips": true, "products": ["SAN", "ABS"], "tons": "required"},
+    {"key": "fill_big_bags", "en": "Fill Big Bags", "th": "บรรจุ Big Bag", "group": "13001 - Semibulk packaging", "needs_customer": true, "type": "packing", "trips": true, "products": ["SAN", "ABS"], "tons": "required"},
+    {"key": "blending", "en": "Blending", "th": "ผสมสินค้า", "group": "14015 - Blending", "needs_customer": true, "type": "packing", "trips": true, "products": ["SAN", "ABS"], "tons": "required"},
+    {"key": "machine_cleaning", "en": "Machine cleaning", "th": "คลีนเครื่อง", "group": "Machine cleaning / คลีนเครื่อง", "type": "packing"},
+    {"key": "maintenance", "en": "Maintenance", "th": "ซ่อมบำรุง", "group": "Indirect / งานสนับสนุน", "type": "other"},
+    {"key": "supervisors", "en": "Supervisors", "th": "หัวหน้างาน", "group": "Indirect / งานสนับสนุน", "type": "other"},
+    {"key": "administration", "en": "Administration", "th": "งานเอกสาร / ธุรการ", "group": "Indirect / งานสนับสนุน", "type": "other"},
+    {"key": "overhead", "en": "Overhead", "th": "เก็บขยะ / อบรม / ทำความสะอาด", "group": "Indirect / งานสนับสนุน", "type": "other"},
+    {"key": "support", "en": "Support Other Site", "th": "ช่วยงานไซด์อื่น", "group": "Other / อื่นๆ", "needs_site": true, "type": "support", "trips": true},
+    {"key": "break", "en": "Break", "th": "พัก", "group": "Other / อื่นๆ", "is_break": true, "type": "other"},
+    {"key": "manual_repack", "en": "Manual repack", "th": "รีแพ็คด้วยมือ", "group": "12001 - Warehouse", "needs_customer": true, "more": true, "type": "wh", "trips": true},
+    {"key": "loading_drums", "en": "Loading Drums", "th": "โหลดถัง", "group": "12001 - Warehouse", "needs_customer": true, "more": true, "type": "wh", "trips": true, "flow": "out"},
+    {"key": "unloading_drums", "en": "Unloading Loose drums", "th": "ขนลงถัง", "group": "12001 - Warehouse", "needs_customer": true, "more": true, "type": "wh", "trips": true, "flow": "in"},
+    {"key": "drumming", "en": "Drumming / ISO Drum", "th": "บรรจุถัง", "group": "13006 - Drumming: ISO-Drum", "needs_customer": true, "more": true, "type": "packing", "trips": true, "products": ["SAN", "ABS"], "tons": "required"},
+    {"key": "valve_bagging", "en": "Valve Bagging", "th": "บรรจุ Valve bag", "group": "CH3800 - Valve Bagging", "needs_customer": true, "more": true, "type": "packing", "trips": true, "products": ["SAN", "ABS"], "tons": "required"},
+    {"key": "shredding_chunks", "en": "Shredding chunks", "th": "บดก้อน", "group": "14001 - Grinding", "needs_customer": true, "more": true, "type": "packing", "trips": true, "products": ["SAN", "ABS"], "tons": "required"},
+    {"key": "manual_sb_repack", "en": "Manual SB Repackaging", "th": "รีแพ็ค Semibulk", "group": "14013 - Extraordinary Operations", "needs_customer": true, "more": true, "type": "packing", "trips": true, "products": ["SAN", "ABS"], "tons": "required"},
+    {"key": "raw_misc", "en": "Miscellaneous (Raw Materials)", "th": "วัตถุดิบ อื่นๆ", "group": "CH3920 - Raw Materials", "needs_customer": true, "more": true, "type": "wh", "trips": true},
+    {"key": "transport_internal", "en": "Transport Internal", "th": "ขนส่งภายใน", "group": "CH5550 - Income Transport Own Trucks", "more": true, "type": "other"},
+    {"key": "cleaning_trucks", "en": "Cleaning trucks / vanboxes", "th": "ล้างรถ / ตู้", "group": "CH6100 - Silocleaning", "more": true, "type": "other"},
+    {"key": "silo_cleaning", "en": "Silo cleaning", "th": "ล้างไซโล", "group": "17011 - Silo Cleaning", "more": true, "qty": {"en": "Number of cleaning", "th": "จำนวนครั้ง", "integer": true}, "type": "other"}
+  ],
+
+  "legacy_activity_keys": {"load_pallet": "loading_pallets", "loose_load": "loading_loose_bag", "unload": "unloading_pallets",
+                           "prepare": "preparation", "packaging": "packaging_loading", "manipulation": "se_misc",
+                           "admin": "administration"},
+
+  "customers": ["STYRENIX", "STYRENIX RM", "ENVICCO", "BMSCPD", "BMSCPDRM", "HMC", "TETRAPAK", "AVTSAKURA", "Other / อื่นๆ"],
+
+  "support_sites": ["ISTH Onsite", "Specialty", "MDCSE", "MDC", "MDC II", "MDC1810", "Cleaning station", "Styrenix Offsite", "Other / อื่นๆ"],
+
+  "shifts": [
+    {"code": "D12", "label": "D12  08:00–18:30", "type": "fixed", "start": "08:00", "end": "18:30", "normal_hours": 9.5},
+    {"code": "D7",  "label": "D7  07:00–17:30",  "type": "fixed", "start": "07:00", "end": "17:30", "normal_hours": 9.5},
+    {"code": "D18", "label": "D18  10:00–20:30", "type": "fixed", "start": "10:00", "end": "20:30", "normal_hours": 9.5},
+    {"code": "D10", "label": "D10  08:00–17:00", "type": "fixed", "start": "08:00", "end": "17:00", "normal_hours": 8},
+    {"code": "D11", "label": "D11  08:00–18:00", "type": "fixed", "start": "08:00", "end": "18:00", "normal_hours": 9},
+    {"code": "D9",  "label": "D9  08:00–13:00",  "type": "fixed", "start": "08:00", "end": "13:00", "normal_hours": 4},
+    {"code": "NIGHT", "label": "Night กะดึก 20:00–06:30 (check)", "type": "fixed", "start": "20:00", "end": "06:30", "normal_hours": 9.5},
+    {"code": "D30", "label": "D30  Flexible (Mgr)", "type": "flex"},
+    {"code": "OFF", "label": "OFF  วันหยุด (OT)",   "type": "off"}
+  ],
+
+  "holidays": [],
+
+  "entry_days_back": 7,
+
+  "downtime_reasons": [
+    {"key": "machine",  "en": "Machine breakdown",              "th": "เครื่องเสีย / เครื่องจักรขัดข้อง"},
+    {"key": "vanbox",   "en": "Waiting van box / truck",        "th": "รอตู้ / รอรถ"},
+    {"key": "material", "en": "Waiting material / silo / bags", "th": "รอสินค้า / ไซโล / ถุง / พาเลท"},
+    {"key": "other",    "en": "Other",                          "th": "อื่นๆ (เขียนเหตุผล)", "needs_note": true}
+  ],
+
+  "hours": {
+    "break_hours": 1,
+    "break_after_hours": 5,
+    "normal_round_minutes": 3,
+    "ot_round_minutes": 30,
+    "off_day_ot15_cap": 8
+  }
+}

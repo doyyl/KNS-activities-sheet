@@ -1,0 +1,4 @@
+.vercel
+supabase/.temp
+supabase/migrations/*_import_data.sql
+.secrets.env

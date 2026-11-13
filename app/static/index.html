@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5f7">
+  <title>MDC10 Activity</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">MDC10 <span>Activity Sheet</span></div>
+    <div id="clock" class="clock"></div>
+  </header>
+
+  <main class="wrap">
+    <!-- 1. Sign in -->
+    <section id="view-login" class="card hidden">
+      <h1>Sign in <small>ลงชื่อเข้าใช้</small></h1>
+      <label for="code">Employee code <small>รหัสพนักงาน</small></label>
+      <input id="code" list="emp-list" autocomplete="off" autocapitalize="characters" placeholder="OP1234" inputmode="text">
+      <datalist id="emp-list"></datalist>
+      <div id="who" class="who"></div>
+      <label for="pin">PIN <small>รหัสผ่าน (เริ่มต้น 1234)</small></label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" placeholder="••••">
+      <button id="btn-login" class="btn primary big">Sign in <small>เข้าสู่ระบบ</small></button>
+    </section>
+
+    <!-- Set a new PIN (forced after the first sign-in with the default PIN) -->
+    <section id="view-pin" class="card hidden">
+      <h1>Set your PIN <small>ตั้งรหัสผ่านใหม่</small></h1>
+      <p class="muted" id="pin-why">Choose a 4-6 digit PIN only you know. ตั้ง PIN ตัวเลข 4-6 หลักที่รู้คนเดียว</p>
+      <div id="pin-old-wrap"><label for="pin-old">Current PIN <small>PIN เดิม</small></label>
+        <input id="pin-old" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>
+      <label for="pin-new">New PIN <small>PIN ใหม่</small></label>
+      <input id="pin-new" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      <label for="pin-new2">Repeat new PIN <small>ใส่ PIN ใหม่อีกครั้ง</small></label>
+      <input id="pin-new2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      <button id="btn-pin-save" class="btn primary big">Save PIN <small>บันทึก</small></button>
+      <button id="btn-pin-cancel" class="btn link hidden">Cancel <small>ยกเลิก</small></button>
+    </section>
+
+    <!-- 2. Record the day's work -->
+    <section id="view-work" class="hidden">
+      <div class="card">
+        <div class="person"><div><b class="p-name"></b><div class="muted p-meta"></div></div>
+          <div class="person-links"><button class="link btn-change-pin">Change PIN <small>เปลี่ยน PIN</small></button>
+            <button class="link btn-logout">Sign out <small>ออกจากระบบ</small></button></div></div>
+        <div class="day-row">
+          <div><label for="day">Date <small>วันที่</small></label><select id="day"></select></div>
+          <div><label for="shift">Shift <small>กะ</small></label><select id="shift"></select></div>
+        </div>
+        <div class="stats day-stats">
+          <div><span>Recorded <small>บันทึกแล้ว</small></span><b id="w-rec"></b></div>
+          <div><span>Time <small>เวลา</small></span><b id="w-span"></b></div>
+          <div><span>Normal <small>ปกติ</small></span><b id="w-normal"></b></div>
+          <div><span>OT 1.5</span><b id="w-ot15"></b></div>
+          <div><span>OT 3</span><b id="w-ot3"></b></div>
+        </div>
+        <div id="w-approved" class="approved hidden">✔ Approved by supervisor · หัวหน้างานอนุมัติแล้ว</div>
+      </div>
+
+      <div class="card" id="wizard">
+        <div class="wiz-head">
+          <button id="wz-back" class="btn small hidden">‹ Back <small>ย้อนกลับ</small></button>
+          <div id="wz-steps" class="wiz-steps"></div>
+        </div>
+        <div id="wz-picked" class="wiz-picked"></div>
+        <h2 id="wz-title"></h2>
+        <div id="wz-body"></div>
+      </div>
+
+      <h2>Work recorded <small>งานที่บันทึก · แตะเพื่อลบ</small></h2>
+      <div id="timeline" class="card timeline"></div>
+
+      <h2>My summary <small>สรุปงานของฉัน</small></h2>
+      <div class="card" id="my-sum">
+        <div class="sum-head">
+          <div class="pills">
+            <button class="pill on" data-view="day">Day <small>รายวัน</small></button>
+            <button class="pill" data-view="month">Month <small>รายเดือน</small></button>
+          </div>
+          <select id="my-month" class="hidden"></select>
+        </div>
+        <div id="my-body"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <h3 id="modal-title"></h3>
+      <div id="modal-body"></div>
+      <button id="modal-cancel" class="btn">Cancel <small>ยกเลิก</small></button>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

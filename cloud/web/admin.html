@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f7">
+  <title>MDC10 Supervisor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">MDC10 <span>Supervisor · หัวหน้างาน</span></div>
+    <div id="clock" class="clock"></div>
+  </header>
+
+  <main class="wrap wide">
+    <section id="login" class="card hidden" style="max-width:420px;margin:40px auto">
+      <h1>Supervisor PIN <small>รหัสหัวหน้างาน</small></h1>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
+      <button id="btn-pin" class="btn primary big">Enter <small>เข้าสู่ระบบ</small></button>
+    </section>
+
+    <section id="app" class="hidden">
+      <nav class="tabs">
+        <button class="btn" data-tab="board">Today board <small>ภาพรวม</small></button>
+        <button class="btn" data-tab="review">Day summary <small>สรุปประจำวัน</small></button>
+        <button class="btn" data-tab="dash">Dashboard <small>แดชบอร์ด</small></button>
+        <button class="btn" data-tab="report">Shift report <small>รายงานกะ</small></button>
+        <button class="btn" data-tab="employees">Employees <small>พนักงาน</small></button>
+        <button class="btn" data-tab="export">Export <small>ส่งออก</small></button>
+      </nav>
+
+      <!-- Board -->
+      <div id="tab-board" class="tab">
+        <div class="toolbar">
+          <div><label>Date วันที่</label><input id="b-date" type="date"></div>
+          <button id="b-refresh" class="btn small">↻ Refresh</button>
+          <span class="muted" id="b-updated"></span>
+        </div>
+        <div class="card scroll-x">
+          <table class="tbl" id="b-table"></table>
+        </div>
+        <div class="card">
+          <b>No entries yet <small>ยังไม่บันทึกงาน</small></b> <span class="muted" id="b-missing-n"></span>
+          <div class="chips" id="b-missing" style="margin-top:8px"></div>
+        </div>
+      </div>
+
+      <!-- Review -->
+      <div id="tab-review" class="tab hidden">
+        <div class="toolbar">
+          <div><label>Date วันที่</label><input id="d-date" type="date"></div>
+          <button id="d-prev" class="btn small">‹ Prev</button>
+          <button id="d-next" class="btn small">Next ›</button>
+          <button id="d-refresh" class="btn small">↻ Refresh</button>
+          <span class="muted" id="d-updated"></span>
+        </div>
+        <div id="d-kpis" class="kpis"></div>
+        <div class="dash-cols">
+          <div class="card scroll-x"><b>Work done <small>ได้งานอะไรบ้าง</small></b><table class="tbl" id="d-work"></table></div>
+          <div class="card"><b>Problems reported <small>ปัญหาที่พนักงานแจ้ง</small></b> <span class="muted" id="d-prob-n"></span>
+            <div id="d-problems" class="problems"></div></div>
+        </div>
+        <div class="card scroll-x"><div class="plan-head"><div><b>Packing plan <small>แผนแพ็ค (ตู้ Vanbox ตาม Vanbox planning)</small></b>
+          <span class="muted" id="d-plan-sum"></span></div>
+          <label class="btn small" title="Choose the Vanbox planning .xlsx downloaded from SharePoint">⟳ Update plan <small>อัปเดตแผนจาก Excel</small>
+            <input type="file" id="plan-file" accept=".xlsx,.xlsm" hidden></label></div>
+          <div class="muted" style="margin-top:4px">Tick the van boxes to pack: only ticked boxes appear on the packers' phones.
+            <small>ติ๊กตู้ที่ให้แพ็ค พนักงานจะเห็นเฉพาะตู้ที่ติ๊ก</small></div>
+          <table class="tbl" id="d-plan"></table></div>
+        <div class="card scroll-x"><b>Downtime <small>เครื่องหยุด / ต้องรอ ในงานแพ็ค</small></b> <span class="muted" id="d-dt-sum"></span>
+          <div class="chips" id="d-dt-chips" style="margin-top:8px"></div><table class="tbl" id="d-dt"></table></div>
+        <div class="card scroll-x"><b>Who worked <small>ใครมาบ้าง · คลิกเพื่อตรวจสอบ/แก้ไข</small></b>
+          <table class="tbl" id="d-people"></table></div>
+        <div class="card"><b>No entries <small>ยังไม่บันทึกงาน</small></b> <span class="muted" id="d-missing-n"></span>
+          <div class="chips" id="d-missing" style="margin-top:8px"></div></div>
+        <div id="r-panel" class="hidden"></div>
+        <div class="card">
+          <b>Add a day for an employee <small>เพิ่มวันทำงานให้พนักงาน (แล้วเพิ่มกิจกรรมด้านบน)</small></b>
+          <div class="grid2">
+            <div><label>Employee code</label><input id="n-code" list="emp-codes" placeholder="OP1234"></div>
+            <div><label>Shift</label><select id="n-shift"></select></div>
+            <div><label>Start</label><input id="n-in" type="datetime-local"></div>
+            <div><label>End</label><input id="n-out" type="datetime-local"></div>
+          </div>
+          <datalist id="emp-codes"></datalist>
+          <button id="n-add" class="btn primary" style="margin-top:12px">+ Add shift</button>
+        </div>
+      </div>
+
+      <!-- Dashboard -->
+      <div id="tab-dash" class="tab hidden">
+        <div class="toolbar">
+          <div><label>From</label><input id="g-from" type="date"></div>
+          <div><label>To</label><input id="g-to" type="date"></div>
+          <button class="btn small" data-range="7">7 days</button>
+          <button class="btn small" data-range="month">This month <small>เดือนนี้</small></button>
+          <button class="btn small" data-range="last">Last month <small>เดือนก่อน</small></button>
+          <span class="muted" id="g-updated"></span>
+        </div>
+        <div id="g-kpis" class="kpis"></div>
+        <div class="dash-cols even">
+          <div class="card"><b>Inbound / Outbound <small>ขาเข้า / ขาออก (เที่ยว)</small></b>
+            <div class="muted note">Trips per day · Unloading = in, Loading = out</div><div id="g-inout" class="viz"></div></div>
+          <div class="card"><b>Tons packed <small>ตันที่แพ็ค SAN / ABS</small></b>
+            <div class="muted note">Tons per day from packing entries</div><div id="g-tons" class="viz"></div></div>
+        </div>
+        <div class="dash-cols even">
+          <div class="card"><b>Ton / task <small>ตันต่อ task</small></b>
+            <div class="muted note">Tons ÷ (packing hours ÷ 8) per day</div><div id="g-tpt" class="viz"></div></div>
+          <div class="card"><b>Hours by work type <small>ชั่วโมง WH / Packing</small></b>
+            <div class="muted note">Recorded hours per day</div><div id="g-hours" class="viz"></div></div>
+        </div>
+        <div class="card"><b>Plan vs packed <small>แผน vs แพ็คได้จริง (ตัน)</small></b>
+          <div class="muted note">Plan = van boxes by load date (Vanbox planning) · Packed = tons recorded by staff</div>
+          <div id="g-plan" class="viz"></div></div>
+        <div class="card scroll-x"><b>Plan by order <small>แผนตาม Order</small></b><table class="tbl" id="g-plan-orders"></table></div>
+        <div class="card scroll-x"><b>By person <small>สรุปรายคน · คลิกเพื่อดูรายวัน</small></b>
+          <input id="g-pfilter" placeholder="Search name / code ค้นหา" style="max-width:260px;margin-top:8px">
+          <table class="tbl" id="g-people"></table></div>
+        <div class="card scroll-x"><b>By customer <small>สรุปตามลูกค้า</small></b><table class="tbl" id="g-cust"></table></div>
+        <div class="card scroll-x"><b>By activity <small>สรุปตามกิจกรรม Warehouse / Packing</small></b><table class="tbl" id="g-act"></table></div>
+        <div class="card scroll-x"><b>Free space per day <small>พื้นที่ว่างแต่ละวัน (จาก Shift report)</small></b>
+          <table class="tbl" id="g-space"></table></div>
+      </div>
+
+      <!-- Shift report -->
+      <div id="tab-report" class="tab hidden">
+        <div class="toolbar">
+          <div><label>Date วันที่</label><input id="s-date" type="date"></div>
+          <div><label>Shift กะ</label><select id="s-shift"><option>Day</option><option>Night</option></select></div>
+          <button id="s-load" class="btn small">Load</button>
+          <span class="muted" id="s-updated"></span>
+        </div>
+        <div class="card scroll-x"><b>Manpower</b><table class="tbl" id="s-manpower"></table></div>
+        <div class="card scroll-x"><b>Plan vs Actual <small>แพลน / จำนวนที่ได้</small></b><table class="tbl" id="s-plan"></table></div>
+        <div class="card scroll-x"><b>Support other site <small>ช่วยงานไซด์อื่น</small></b><table class="tbl" id="s-support"></table></div>
+        <div class="card">
+          <div class="grid2" id="s-extra"></div>
+          <label>Handover note <small>บันทึกสำหรับส่งกะ</small></label>
+          <textarea id="s-handover" rows="4"></textarea>
+          <button id="s-save" class="btn primary" style="margin-top:12px">Save report <small>บันทึก</small></button>
+        </div>
+      </div>
+
+      <!-- Employees -->
+      <div id="tab-employees" class="tab hidden">
+        <div class="toolbar">
+          <input id="e-filter" placeholder="Search ค้นหา" style="max-width:260px">
+          <button id="e-add" class="btn small">+ Add employee</button>
+          <button id="e-import" class="btn small">⟳ Re-import from Excel</button>
+        </div>
+        <div class="card scroll-x"><table class="tbl" id="e-table"></table></div>
+      </div>
+
+      <!-- Export -->
+      <div id="tab-export" class="tab hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div><label>From</label><input id="x-from" type="date"></div>
+            <div><label>To</label><input id="x-to" type="date"></div>
+          </div>
+          <p class="muted">CSV files open directly in Excel (Thai text supported). ไฟล์ CSV เปิดด้วย Excel ได้เลย</p>
+          <div class="grid2" id="x-links"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="sheet"><h3 id="modal-title"></h3><div id="modal-body"></div>
+      <button id="modal-cancel" class="btn">Cancel <small>ยกเลิก</small></button></div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="common.js"></script>
+  <script src="admin.js"></script>
+  <script src="dash.js"></script>
+  <script src="plan_upload.js"></script>
+</body>
+</html>

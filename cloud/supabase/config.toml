@@ -1,0 +1,6 @@
+# Supabase CLI settings for the MDC10 Activity app.
+project_id = "mdc10-activity"
+
+[functions.api]
+# The app signs people in with its own PIN sessions, so the gateway must not demand a Supabase JWT.
+verify_jwt = false
