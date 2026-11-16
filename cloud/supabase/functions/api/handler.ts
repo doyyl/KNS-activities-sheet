@@ -30,6 +30,9 @@ const ACTIVITIES: Record<string, any> = Object.fromEntries(C.activities.map((a: 
 const SHIFTS: Record<string, any> = Object.fromEntries(C.shifts.map((s: any) => [s.code, s]));
 const HOURS = C.hours;
 const ROLES: Record<string, string> = { pack: 'Packer', fl: 'FL driver' };
+const JOB_TYPES: Record<string, any> = Object.fromEntries(C.job_types.map((j: any) => [j.key, j]));
+const PACK_TYPES: Record<string, any> = Object.fromEntries(C.pack_types.map((p: any) => [p.key, p]));
+const MAX_TONS = 500;  // one packing entry; the column holds tons, the form takes kg
 const DOWNTIME: Record<string, any> = Object.fromEntries(C.downtime_reasons.map((d: any) => [d.key, d]));
 const CODE_RE = /^[A-Z]{2}\d+$/;
 let TZ_MS = 7 * 3600e3;
@@ -211,6 +214,15 @@ function num(body: Row, name: string, label: [string, string], integer = false, 
 const strip = (v: unknown) => String(v ?? '').trim() || null;
 const truthy = (v: unknown) => v === 1 || v === true || v === '1' || v === 'true';
 
+// Loading / unloading / preparation: which job it was (Export 3, Domestic 9+10...) and how it was packed.
+function jobOf(body: Row) {
+  const job_type = strip(body.job_type), pack_type = strip(body.pack_type);
+  if ((job_type && !JOB_TYPES[job_type]) || (pack_type && !PACK_TYPES[pack_type])) {
+    throw new ApiError(400, 'Unknown job type / ประเภทงานไม่ถูกต้อง');
+  }
+  return { job_type, job_no: String(body.job_no ?? '').trim().slice(0, 30) || null, pack_type };
+}
+
 // Packing stops: a list of {reason, minutes, note}, stored as JSON text (null when there are none).
 function downtimeOf(body: Row): string | null {
   let items = body.downtime || [];
@@ -248,14 +260,19 @@ function validateSegment(body: Row): Row {
   const qty = rule && !fl ? num(body, 'qty', [rule.en || 'Qty', rule.th || 'จำนวน'], !!rule.integer, !!rule.required) : null;
   const trips = act.trips && !fl ? num(body, 'trips', ['Trips', 'จำนวนเที่ยว'], true) : null;
   const tons = act.tons && !fl ? num(body, 'tons', ['Tons', 'จำนวนตัน'], false, act.tons === 'required') : null;
+  if (tons !== null && tons > MAX_TONS) {  // a page opened before the form changed to kg still sends kg
+    throw new ApiError(400, 'Weight is too large. Refresh the page and enter kg / น้ำหนักมากเกินไป กรุณารีเฟรชหน้าแล้วกรอกเป็นกิโลกรัม');
+  }
+  const job = act.eorder ? jobOf(body) : { job_type: null, job_no: null, pack_type: null };
   return {
-    activity_key: key, customer: act.needs_customer ? customer : null, support_site: act.needs_site ? site : null,
+    activity_key: key, customer: act.needs_customer ? customer : null, support_site: act.needs_site ? site : null, ...job,
     eorder, qty, trips, product: act.products ? product : null, tons,
     batch: act.products && !fl ? strip(body.batch) : null, downtime: act.products && !fl ? downtimeOf(body) : null, role, note: String(body.note ?? '').trim(),
   };
 }
 
-const SEG_COLS = ['activity_key', 'customer', 'support_site', 'eorder', 'qty', 'trips', 'product', 'tons', 'batch', 'downtime', 'role', 'note'];
+const SEG_COLS = ['activity_key', 'customer', 'support_site', 'eorder', 'qty', 'trips', 'product', 'tons', 'batch', 'downtime', 'role',
+  'job_type', 'job_no', 'pack_type', 'note'];
 
 async function insertSegment(db: Db, shiftId: number, f: Row, start: Date, end: Date) {
   await db.q(`INSERT INTO activities(shift_id, start_ts, end_ts, ${SEG_COLS.join(', ')})
@@ -404,7 +421,9 @@ const apiBoard: Handler = async (db, q) => {
   const present = new Set(shifts.filter((s) => s.work_date === day).map((s) => s.code));
   const missing = (await db.q('SELECT code, name_th, name_en, department FROM employees WHERE active = 1 ORDER BY department, code'))
     .filter((r) => !present.has(r.code));
-  return { date: day, shifts, missing, plan: await planRows(db, day, day) };
+  const used = new Set(shifts.flatMap((s) => s.segments.map((g: Row) => g.batch)).filter(Boolean));  // van boxes packed today, whatever their plan date
+  const packed = used.size ? (await planRows(db, '0000-01-01', '9999-12-31')).filter((r) => used.has(r.batch)) : [];
+  return { date: day, shifts, missing, plan: await planRows(db, day, day), packed };
 };
 
 const apiShiftGet: Handler = (db, q) => shiftDetail(db, Number(q.id) || 0);
@@ -515,13 +534,13 @@ const planRows = (db: Db, dFrom: unknown, dTo: unknown) => db.q(`SELECT p.*, COA
   FROM packing_plan p LEFT JOIN activities a ON a.batch = p.batch
   WHERE p.plan_date BETWEEN $1 AND $2 GROUP BY p.batch ORDER BY p.plan_date, p.eta, p.line, p.batch`, [dFrom ?? null, dTo ?? null]);
 
-// For the packing screen: every van box not fully packed yet (any date), plus the day's own boxes.
+// For the packing screen: the day's van boxes, plus recent and coming ones not fully packed yet.
 const apiPlan: Handler = async (db, q) => {
   const day = parseDay(q.date || ymd(now()));
   if (!day) throw new ApiError(400, 'Bad date');
   const d = ymd(day);
-  const plan = (await planRows(db, '0000-01-01', '9999-12-31'))
-    .filter((r) => r.plan_date === d || r.packed_t * 1000 < (r.weight_kg || 0));
+  const plan = (await planRows(db, ymd(addDays(day, -(C.plan_days_back ?? 3))), '9999-12-31'))
+    .filter((r) => !r.closed && (r.plan_date === d || r.packed_t * 1000 < (r.weight_kg || 0)));
   return { date: d, plan };
 };
 
@@ -534,11 +553,14 @@ const apiRecalc: Handler = async (db) => {
   return { recalculated: ids.length };
 };
 
-// The supervisor chooses which van boxes the packers can pick.
+// The supervisor stars van boxes for the packers ('released'), or closes boxes that will not be packed ('closed').
 const apiPlanRelease: Handler = async (db, q, body) => {
   const batches: string[] = (body.batches || []).map(String);
   await db.tx(async (t) => {
-    for (const b of batches) await t.q('UPDATE packing_plan SET released = $1 WHERE batch = $2', [body.released ? 1 : 0, b]);
+    for (const col of ['released', 'closed']) {
+      if (!(col in body)) continue;
+      for (const b of batches) await t.q(`UPDATE packing_plan SET ${col} = $1 WHERE batch = $2`, [body[col] ? 1 : 0, b]);
+    }
   });
   return { ok: true };
 };
@@ -580,7 +602,7 @@ async function rangeData(db: Db, dFrom: unknown, dTo: unknown, code: string | nu
   const args: unknown[] = [dFrom, dTo];
   if (code) { where += ' AND s.code = $3'; args.push(code); }
   const segs = await db.q(`SELECT a.activity_key, a.customer, a.support_site, a.product, a.start_ts, a.end_ts,
-      a.qty, a.trips, a.tons, a.batch, a.downtime, a.role, s.work_date, s.code
+      a.qty, a.trips, a.tons, a.batch, a.downtime, a.role, a.job_type, a.job_no, a.pack_type, s.work_date, s.code
     FROM activities a JOIN shifts s ON s.id = a.shift_id WHERE ${where} ORDER BY s.work_date, a.start_ts, s.code, a.id`, args);
   const segments = segs.map(({ start_ts, end_ts, ...rest }) => ({ ...rest, hours: round(segmentHours({ start_ts, end_ts }, at), 2) }));
   const shifts = await db.q(`SELECT s.code, s.work_date, s.shift_name, s.clock_in, s.clock_out, s.normal_hrs, s.ot15_hrs, s.ot3_hrs,
@@ -744,7 +766,7 @@ async function exportRows(db: Db, kind: string, dFrom: string, dTo: string): Pro
     }
   } else if (kind === 'raw') {
     out.push(['SegmentID', 'Date', 'OP', 'Name', 'Department', 'ShiftName', 'Cost center', 'Activity', 'Activity (TH)',
-      'Customer', 'Support site', 'Product', 'Role', 'Batch', 'E-order', 'Start', 'End', 'Hours', 'Ton', 'Trips', 'Qty',
+      'Customer', 'Support site', 'Product', 'Role', 'Batch', 'E-order', 'Start', 'End', 'Hours', 'Ton', 'Trips', 'Qty', 'Job', 'Job no', 'Pack',
       'Downtime (min)', 'Downtime', 'Note']);
     for (const s of shifts) {
       for (const g of s.segments as Row[]) {
@@ -752,7 +774,8 @@ async function exportRows(db: Db, kind: string, dFrom: string, dTo: string): Pro
         const eo = g.eorder === 1 ? 'Use' : g.eorder === 0 ? 'No' : '';
         out.push([g.id, s.work_date, s.code, nameOf(s), s.department, s.shift_name, a.group || '', a.en, a.th,
           g.customer || '', g.support_site || '', g.product || '', ROLES[g.role] || '', g.batch || '', eo, g.start_ts, g.end_ts || '', g.hours,
-          blank(g.tons), blank(g.trips), blank(g.qty), ...downtimeCols(g.downtime), g.note]);
+          blank(g.tons), blank(g.trips), blank(g.qty), JOB_TYPES[g.job_type]?.en || '', g.job_no || '', PACK_TYPES[g.pack_type]?.en || '',
+          ...downtimeCols(g.downtime), g.note]);
       }
     }
   } else {
@@ -921,7 +944,8 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
     if (path === '/api/config') {
       return json(200, {
         site_name: C.site_name, activities: C.activities, support_sites: C.support_sites, customers: C.customers,
-        work_types: C.work_types, shifts: C.shifts, downtime_reasons: C.downtime_reasons, cloud: true, now: fmt(now()),
+        work_types: C.work_types, shifts: C.shifts, downtime_reasons: C.downtime_reasons,
+        job_types: C.job_types, pack_types: C.pack_types, attendance_departments: C.attendance_departments ?? [], cloud: true, now: fmt(now()),
       });
     }
     if (path === '/api/employees' && method === 'GET') {

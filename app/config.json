@@ -19,7 +19,8 @@
     {"key": "preparation", "en": "Preparation", "th": "เตรียมสินค้า (พีแพ)", "group": "12001 - Warehouse", "eorder": true, "needs_customer": true, "type": "wh", "trips": true},
     {"key": "packaging_loading", "en": "Packaging Material Loading", "th": "โหลดแพ็คเกจจิ้ง", "group": "12001 - Warehouse", "needs_customer": true, "type": "wh", "trips": true},
     {"key": "packaging_unloading", "en": "Packaging Unloading", "th": "ขนลงแพ็คเกจจิ้ง", "group": "12001 - Warehouse", "needs_customer": true, "type": "wh", "trips": true},
-    {"key": "inventory", "en": "Inventory", "th": "ตรวจนับสต็อก", "group": "12001 - Warehouse", "needs_customer": "optional", "type": "wh", "trips": true},
+    {"key": "inventory", "en": "Inventory", "th": "ตรวจนับสต็อก", "group": "12001 - Warehouse", "needs_customer": "optional", "type": "wh", "trips": true,
+     "tasks": ["In-out", "ตามงาน", "สรุปงาน / ส่งเมล", "มูฟงาน", "เตรียมสต๊อก", "Count"]},
     {"key": "loading_loose_bag", "en": "Loading Loose bag", "th": "โหลดลูส", "group": "12006 - Bulking / Bagslitting / Loose bags", "eorder": true, "needs_customer": true, "type": "wh", "trips": true, "flow": "out"},
     {"key": "unloading_loose_bag", "en": "Unloading Loose bag", "th": "ขนลงลูส", "group": "12006 - Bulking / Bagslitting / Loose bags", "needs_customer": true, "type": "wh", "trips": true, "flow": "in"},
     {"key": "relabeling", "en": "Relabeling", "th": "ติดฉลากใหม่", "group": "12002 - Added value warehouse (SE)", "needs_customer": true, "type": "wh", "trips": true},
@@ -34,7 +35,8 @@
     {"key": "maintenance", "en": "Maintenance", "th": "ซ่อมบำรุง", "group": "Indirect / งานสนับสนุน", "type": "other"},
     {"key": "supervisors", "en": "Supervisors", "th": "หัวหน้างาน", "group": "Indirect / งานสนับสนุน", "type": "other"},
     {"key": "administration", "en": "Administration", "th": "งานเอกสาร / ธุรการ", "group": "Indirect / งานสนับสนุน", "type": "other"},
-    {"key": "overhead", "en": "Overhead", "th": "เก็บขยะ / อบรม / ทำความสะอาด", "group": "Indirect / งานสนับสนุน", "type": "other"},
+    {"key": "training", "en": "Training", "th": "อบรม / เทรนนิ่ง", "group": "Indirect / งานสนับสนุน", "type": "other"},
+    {"key": "overhead", "en": "Overhead", "th": "เก็บขยะ / ทำความสะอาด", "group": "Indirect / งานสนับสนุน", "type": "other"},
     {"key": "support", "en": "Support Other Site", "th": "ช่วยงานไซด์อื่น", "group": "Other / อื่นๆ", "needs_site": true, "type": "support", "trips": true},
     {"key": "break", "en": "Break", "th": "พัก", "group": "Other / อื่นๆ", "is_break": true, "type": "other"},
     {"key": "manual_repack", "en": "Manual repack", "th": "รีแพ็คด้วยมือ", "group": "12001 - Warehouse", "needs_customer": true, "more": true, "type": "wh", "trips": true},
@@ -73,6 +75,20 @@
   "holidays": [],
 
   "entry_days_back": 7,
+  "plan_days_back": 3,
+  "attendance_departments": ["wh", "pk", "Inventory Staff", "support m2"],
+
+  "job_types": [
+    {"key": "export",   "en": "Export",      "th": "ส่งออก",    "short": "Ex"},
+    {"key": "domestic", "en": "Domestic",    "th": "ในประเทศ",  "short": "Do"},
+    {"key": "transfer", "en": "Transfer",    "th": "ย้าย",       "short": "Tr"},
+    {"key": "return",   "en": "Return load", "th": "ของกลับ",   "short": "Rt"}
+  ],
+  "pack_types": [
+    {"key": "pallet", "en": "On pallet", "th": "พาเลท"},
+    {"key": "bb",     "en": "Big bag",   "th": "BB"},
+    {"key": "loose",  "en": "Loose",     "th": "Loose"}
+  ],
 
   "downtime_reasons": [
     {"key": "machine",  "en": "Machine breakdown",              "th": "เครื่องเสีย / เครื่องจักรขัดข้อง"},

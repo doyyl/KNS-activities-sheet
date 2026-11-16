@@ -1,4 +1,4 @@
-// Supervisor screen: live board, review/approve days, shift report, employees, exports.
+// Supervisor screen: live board, day summary with automatic checks, shift report, employees, exports.
 const PIN_KEY = 'mdc10.pin';
 let PIN = '';
 let board = null;
@@ -28,7 +28,37 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const toLocalInput = (ts) => (ts ? ts.slice(0, 16).replace(' ', 'T') : '');
-const statusBadge = (s) => `<span class="status ${esc(s)}">${esc(s)}</span>`;
+
+// People the app expects an entry from every day (config attendance_departments; empty = everyone active).
+const expected = (list) => (CFG.attendance_departments && CFG.attendance_departments.length
+  ? list.filter((e) => CFG.attendance_departments.includes(e.department)) : list);
+
+// Automatic checks on one person's day. The supervisor sees these instead of an approval step.
+function shiftFlags(s, people, boxes) {
+  const out = [];
+  const add = (key, en, th) => out.push({ key, en, th });
+  const kind = (x) => { const c = CFG.shifts.find((y) => y.code === x.shift_name) || {}; return c.type === 'off' ? 'off' : c.start ? 'fixed' : 'flex'; };
+  const hasBreak = s.segments.some((g) => (ACT[g.activity_key] || {}).is_break);
+  const span = +s.span_hrs || 0;
+  const gap = (+s.unassigned_hrs || 0) - (!hasBreak && span >= 5 ? 1 : 0);  // the unpaid hour counts as the break
+  if (!s.segments.length) add('empty', 'No entries', 'ไม่มีงานที่บันทึก');
+  else if (gap > 0.5) add('gap', `${fmtH(gap)} h not recorded`, 'มีช่วงเวลาที่ไม่ได้บันทึกงาน');
+  if (span > 12 || s.segments.some((g) => (g.end_ts || '').slice(11, 16) === '00:00')) add('long', `${fmtH(span)} h day`, 'ทำงานเกิน 12 ชม. หรือจบเที่ยงคืนพอดี');
+  if (s.segments.length && span >= 5 && !hasBreak) add('no_break', 'No break recorded', 'ไม่ได้บันทึกเวลาพัก');
+  for (const batch of new Set(s.segments.filter((g) => g.batch && g.tons).map((g) => g.batch))) {
+    const box = boxes.find((b) => b.batch === batch);
+    const kg = box ? box.packed_t * 1000 : 0;
+    if (box && box.weight_kg && (kg > box.weight_kg * 1.2 || kg < box.weight_kg * 0.5)) {
+      add('weight', `${batch}: ${Math.round(kg).toLocaleString('en-US')} of ${Math.round(box.weight_kg).toLocaleString('en-US')} kg`, 'น้ำหนักที่แพ็คไม่ตรงแผนตู้');
+    }
+  }
+  const kinds = new Set(people.map(kind));
+  if (kind(s) !== 'flex' && kinds.has('off') && kinds.has('fixed')) add('day_type', 'OFF and normal shift on the same day', 'วันเดียวกันมีคนลง OFF และคนลงกะปกติ');
+  else if (kind(s) === 'fixed' && new Date(s.work_date + 'T12:00').getDay() === 0) add('day_type', 'Normal shift on a Sunday', 'ลงกะปกติในวันอาทิตย์');
+  return out;
+}
+const flagTags = (flags) => flags.map((f) => `<span class="tag warn" title="${esc(f.th)}">${esc(f.en)}</span>`).join(' ');
+let onlyFlagged = false, lastBoard = null;
 const shiftOptions = (sel) => CFG.shifts.map((s) =>
   `<option value="${esc(s.code)}" ${s.code === sel ? 'selected' : ''}>${esc(s.label)}</option>`).join('');
 
@@ -83,15 +113,14 @@ async function loadBoard() {
       <td>${lastEntry(s)}</td>
       <td class="num">${fmtH(s.normal_hrs)}</td><td class="num">${fmtH(s.ot15_hrs)}</td><td class="num">${fmtH(s.ot3_hrs)}</td>
       <td class="num">${s.unassigned_hrs > 0.25 ? `<span style="color:var(--warn)">${fmtH(s.unassigned_hrs)}</span>` : fmtH(s.unassigned_hrs)}</td>
-      <td>${statusBadge(s.status)}</td>
     </tr>`).join('');
   $('#b-table').innerHTML = `<thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Shift</th><th>Start</th><th>End</th>
     <th>Last entry ล่าสุด</th><th class="num">Normal</th><th class="num">OT1.5</th><th class="num">OT3</th>
-    <th class="num">Gaps</th><th>Status</th></tr></thead>
-    <tbody>${rowsHtml || '<tr><td colspan="12" class="muted">No work recorded yet. ยังไม่มีการบันทึกงาน</td></tr>'}</tbody>`;
+    <th class="num">Gaps</th></tr></thead>
+    <tbody>${rowsHtml || '<tr><td colspan="11" class="muted">No work recorded yet. ยังไม่มีการบันทึกงาน</td></tr>'}</tbody>`;
   $$('#b-table tr.clickable').forEach((tr) => (tr.onclick = () => { reviewId = +tr.dataset.id; $('#d-date').value = $('#b-date').value; openTab('review'); }));
-  $('#b-missing-n').textContent = `(${board.missing.length})`;
-  $('#b-missing').innerHTML = board.missing.map((e) =>
+  $('#b-missing-n').textContent = `(${expected(board.missing).length})`;
+  $('#b-missing').innerHTML = expected(board.missing).map((e) =>
     `<span class="chip" title="${esc(e.department)}">${esc(e.code)} ${esc(empName(e))}</span>`).join('');
 }
 
@@ -118,7 +147,11 @@ async function loadDash() {
 }
 
 function renderDash(b) {
+  lastBoard = b;
   const people = b.shifts.filter((s) => s.work_date === b.date);
+  const missing = expected(b.missing);
+  for (const s of people) s.flags = shiftFlags(s, people, b.packed || []);
+  const flagged = people.filter((s) => s.flags.length);
   const segs = people.flatMap((s) => s.segments.map((g) => ({ ...g, who: s })));
   const work = segs.filter((g) => !(ACT[g.activity_key] || {}).is_break);
   const sum = (list, f) => list.reduce((t, x) => t + num(f(x)), 0);
@@ -129,14 +162,11 @@ function renderDash(b) {
   const ends = people.map((s) => s.clock_out).filter(Boolean).sort();
   const notes = segs.filter((g) => (g.note || '').trim());
   const remarks = people.filter((s) => (s.remark || '').trim());
-  const gaps = people.filter((s) => s.unassigned_hrs > 0.25);
-  const empty = people.filter((s) => !s.segments.length);
-  const waiting = people.filter((s) => s.status !== 'approved');
   const ot = sum(people, (s) => num(s.ot15_hrs) + num(s.ot3_hrs));
 
   $('#d-kpis').innerHTML = [
-    kpi('People worked <small>คนมาทำงาน</small>', `${people.length}<small> / ${people.length + b.missing.length}</small>`,
-      `${b.missing.length} no entries ยังไม่บันทึก`),
+    kpi('People worked <small>คนมาทำงาน</small>', `${people.length}<small> / ${people.length + missing.length}</small>`,
+      `${missing.length} no entries ยังไม่บันทึก`),
     kpi('Start – End <small>เริ่ม – จบ</small>', starts.length ? `${hhmm(starts[0])}–${hhmm(ends[ends.length - 1])}` : '—',
       'earliest start · latest end', 'time'),
     kpi('Hours <small>ชั่วโมงรวม</small>', fmtH(sum(work, (g) => g.hours)),
@@ -144,10 +174,9 @@ function renderDash(b) {
     kpi('Tons <small>ตัน</small>', fmtN(tons(), 2), `SAN ${fmtN(tons('SAN'), 2)} · ABS ${fmtN(tons('ABS'), 2)}`),
     kpi('Trips <small>เที่ยว</small>', fmtN(sum(work, (g) => g.trips))),
     kpi('Pallets to rack <small>ขึ้น Rack</small>', fmtN(pallets)),
-    kpi('Problems <small>ปัญหาที่แจ้ง</small>', notes.length + remarks.length,
-      gaps.length ? `${gaps.length} with time gaps` : '', notes.length + remarks.length ? 'warn' : ''),
-    kpi('To approve <small>รออนุมัติ</small>', waiting.length, `${people.length - waiting.length} approved`,
-      waiting.length ? 'warn' : 'ok'),
+    kpi('Problems <small>ปัญหาที่แจ้ง</small>', notes.length + remarks.length, '', notes.length + remarks.length ? 'warn' : ''),
+    kpi('To check <small>ต้องตรวจ</small>', flagged.length, `${people.length - flagged.length} with no warnings`,
+      flagged.length ? 'warn' : 'ok'),
   ].join('');
 
   // Work done: one row per activity, grouped by work type.
@@ -188,14 +217,13 @@ function renderDash(b) {
       probItem(g.who, `${hhmm(g.start_ts)}–${g.end_ts ? hhmm(g.end_ts) : ''}`, actLabel(g.activity_key) +
         (g.customer ? ` · ${esc(g.customer)}` : ''), g.note)),
     ...remarks.map((s) => probItem(s, 'day remark', 'Remark หมายเหตุ', s.remark)),
-    ...gaps.map((s) => probItem(s, '', `⚠ ${fmtH(s.unassigned_hrs)} h not recorded <small>มีช่วงเวลาที่ไม่ได้บันทึกงาน</small>`, '', 'auto')),
-    ...empty.map((s) => probItem(s, '', '⚠ Day has no entries <small>ไม่มีงานที่บันทึก</small>', '', 'auto')),
+    ...flagged.map((s) => probItem(s, '', s.flags.map((f) => `⚠ ${esc(f.en)} <small>${esc(f.th)}</small>`).join('<br>'), '', 'auto')),
   ];
   $('#d-prob-n').textContent = `(${notes.length + remarks.length})`;
   $('#d-problems').innerHTML = problems.join('') || '<div class="muted" style="margin-top:8px">No problems reported ✔ ไม่มีปัญหาที่แจ้ง</div>';
 
   // Who worked
-  const peopleRows = people.sort((x, y) => (x.clock_in || '').localeCompare(y.clock_in || '')).map((s) => {
+  const peopleRows = people.filter((s) => !onlyFlagged || s.flags.length).sort((x, y) => (x.clock_in || '').localeCompare(y.clock_in || '')).map((s) => {
     const acts = Object.entries(s.by_activity).sort((x, y) => y[1] - x[1]).map(([k, h]) =>
       `<span class="chip">${esc(actName(k))} <b>${fmtH(h)}</b></span>`).join('');
     const n = s.segments.filter((g) => (g.note || '').trim()).length + ((s.remark || '').trim() ? 1 : 0);
@@ -209,19 +237,19 @@ function renderDash(b) {
       <td class="num">${fmtN(t.tons, 2)}${t.san && t.abs ? `<br><small>SAN ${fmtN(t.san, 2)} · ABS ${fmtN(t.abs, 2)}</small>` : ''}</td>
       <td class="num">${fmtN(t.pallets)}</td>
       <td class="num">${s.unassigned_hrs > 0.25 ? `<span class="warn-txt">${fmtH(s.unassigned_hrs)}</span>` : '—'}</td>
-      <td>${n ? `<span class="tag warn">${n} ⚠</span>` : ''}</td><td>${statusBadge(s.status)}</td></tr>`;
+      <td>${n ? `<span class="tag warn">${n} ⚠</span>` : ''}</td><td>${flagTags(s.flags) || '<span class="tag ok">✔</span>'}</td></tr>`;
   }).join('');
   $('#d-people').innerHTML = `<thead><tr><th>Code</th><th>Name ชื่อ</th><th>Shift</th><th>Start</th><th>End</th>
     <th class="num">Normal</th><th class="num">OT</th><th>Work งานที่ทำ (hours)</th><th class="num">Trips</th><th class="num">Tons</th><th class="num">Pallets</th><th class="num">Gaps</th>
-    <th>Problems</th><th>Status</th></tr></thead>
+    <th>Problems</th><th>Check ตรวจ</th></tr></thead>
     <tbody>${peopleRows || '<tr><td colspan="14" class="muted">No one recorded work on this day.</td></tr>'}</tbody>`;
   $$('#d-people tr.clickable, #d-problems .prob').forEach((el) => (el.onclick = () => openReview(+el.dataset.id)));
 
   renderDayPlan(b.plan || []);
   renderDowntime(segs);
 
-  $('#d-missing-n').textContent = `(${b.missing.length})`;
-  $('#d-missing').innerHTML = b.missing.map((e) =>
+  $('#d-missing-n').textContent = `(${missing.length})`;
+  $('#d-missing').innerHTML = missing.map((e) =>
     `<span class="chip" title="${esc(e.department)}">${esc(e.code)} ${esc(empName(e))}</span>`).join('');
 }
 
@@ -237,15 +265,24 @@ function renderDayPlan(rows) {
     ? `(${rows.length} van boxes · plan ${fmtN(planT, 1)} t · packed ${fmtN(packedT, 1)} t · ${planT ? Math.round(packedT / planT * 100) : 0}%)` : '';
   $('#d-plan').innerHTML = `<thead><tr><th title="Mark ★ for packers (all unpacked boxes show anyway)">★<br><input type="checkbox" class="plan-rel" id="plan-rel-all"
     ${rows.length && rows.every((r) => r.released) ? 'checked' : ''}></th><th>ETA</th><th>Line</th><th>Product</th><th>Material</th><th>Batch</th><th>Van box</th>
-    <th>VB</th><th class="num">Plan t</th><th class="num">Packed t</th><th>Progress</th></tr></thead><tbody>${rows.map((r) => {
+    <th>VB</th><th class="num">Plan t</th><th class="num">Packed t</th><th>Progress</th>
+    <th title="Close a van box that will not be packed: it leaves the packers' list">Done<br><small>ปิดตู้</small></th></tr></thead><tbody>${rows.map((r) => {
     const t = (r.weight_kg || 0) / 1000;
-    return `<tr><td><input type="checkbox" class="plan-rel" data-batch="${esc(r.batch)}" ${r.released ? 'checked' : ''}></td>
+    return `<tr ${r.closed ? 'class="muted"' : ''}><td><input type="checkbox" class="plan-rel" data-batch="${esc(r.batch)}" ${r.released ? 'checked' : ''}></td>
       <td>${esc((r.eta || '').slice(5, 16))}</td><td>${esc(r.line)}</td><td><span class="tag prod">${esc(r.product)}</span></td>
       <td>${esc(r.description)}<br><small>Order ${esc(r.order_no)} · ${esc(r.material)}</small></td><td>${esc(r.batch)}</td>
       <td>${esc(r.vanbox) || '—'}</td><td>${esc(r.cleaning) || '—'}</td><td class="num">${fmtN(t, 2)}</td>
-      <td class="num">${fmtN(r.packed_t, 2)}</td><td>${progress(r.packed_t, t)}</td></tr>`;
-  }).join('') || '<tr><td colspan="11" class="muted">No van boxes planned for this day. ไม่มีแผนตู้วันนี้</td></tr>'}</tbody>`;
+      <td class="num">${fmtN(r.packed_t, 2)}</td><td>${progress(r.packed_t, t)}</td>
+      <td><input type="checkbox" class="plan-close" data-batch="${esc(r.batch)}" ${r.closed ? 'checked' : ''}></td></tr>`;
+  }).join('') || '<tr><td colspan="12" class="muted">No van boxes planned for this day. ไม่มีแผนตู้วันนี้</td></tr>'}</tbody>`;
   $$('#d-plan .plan-rel[data-batch]').forEach((c) => (c.onchange = () => releasePlan([c.dataset.batch], c.checked)));
+  $$('#d-plan .plan-close').forEach((c) => (c.onchange = async () => {
+    try {
+      await admin('/api/admin/plan/release', { batches: [c.dataset.batch], closed: c.checked });
+      toast(c.checked ? 'Van box closed / ปิดตู้แล้ว' : 'Van box reopened / เปิดตู้อีกครั้ง');
+    } catch (e) { fail(e); }
+    loadDash();
+  }));
   if ($('#plan-rel-all')) $('#plan-rel-all').onchange = (ev) =>
     releasePlan($$('#d-plan .plan-rel[data-batch]').map((c) => c.dataset.batch), ev.target.checked);
 }
@@ -304,6 +341,10 @@ function segRow(seg, shiftId) {
     `<option ${x === s.customer ? 'selected' : ''}>${esc(x)}</option>`)).join('');
   const prods = ['<option value=""></option>'].concat(['SAN', 'ABS'].map((x) =>
     `<option ${x === s.product ? 'selected' : ''}>${x}</option>`)).join('');
+  const jobs = '<option value=""></option>' + CFG.job_types.map((x) =>
+    `<option value="${esc(x.key)}" ${x.key === s.job_type ? 'selected' : ''}>${esc(x.short)}</option>`).join('');
+  const packs = '<option value=""></option>' + CFG.pack_types.map((x) =>
+    `<option value="${esc(x.key)}" ${x.key === s.pack_type ? 'selected' : ''}>${esc(x.en)}</option>`).join('');
   const eo = [['', '—'], ['1', 'Use'], ['0', 'No']].map(([v, l]) =>
     `<option value="${v}" ${String(s.eorder ?? '') === v ? 'selected' : ''}>${l}</option>`).join('');
   return `<tr data-id="${seg ? seg.id : ''}" data-shift="${shiftId}" data-downtime="${esc(s.downtime || '')}">
@@ -311,12 +352,13 @@ function segRow(seg, shiftId) {
     <td><select name="customer">${custs}</select></td>
     <td><select name="support_site">${sites}</select></td>
     <td><select name="eorder">${eo}</select></td>
+    <td style="white-space:nowrap"><select name="job_type">${jobs}</select><input name="job_no" value="${esc(s.job_no)}" style="width:60px" placeholder="No."><select name="pack_type">${packs}</select></td>
     <td><input name="start_ts" type="datetime-local" value="${toLocalInput(s.start_ts)}"></td>
     <td><input name="end_ts" type="datetime-local" value="${toLocalInput(s.end_ts)}"></td>
     <td><select name="product">${prods}</select></td>
     <td><select name="role"><option value="pack">Packer</option><option value="fl" ${s.role === 'fl' ? 'selected' : ''}>FL driver</option></select></td>
     <td><input name="batch" value="${esc(s.batch)}" style="width:130px" placeholder="—"></td>
-    <td><input name="tons" type="number" step="any" value="${s.tons ?? ''}" style="width:70px"></td>
+    <td><input name="kg" type="number" step="any" value="${s.tons == null ? '' : Math.round(s.tons * 1e6) / 1000}" style="width:80px"></td>
     <td><input name="trips" type="number" step="1" value="${s.trips ?? ''}" style="width:60px"></td>
     <td><input name="qty" type="number" step="any" value="${s.qty ?? ''}" style="width:70px"></td>
     <td><input name="note" value="${esc(s.note)}">${downtimeOf(s).map((d) => `<div class="muted" style="font-size:.85rem">⏸ ${esc(dtText(d))}</div>`).join('')}</td>
@@ -336,14 +378,12 @@ function renderReview(s) {
     <div class="card">
       <div class="person"><div><h1 style="margin:0">${esc(s.code)} ${esc(empName(s))}</h1>
         <div class="muted">${esc(s.name_en ? s.name_th : '')} · ${esc(s.department)} · ${esc(s.work_date)}</div></div>
-        <div>${statusBadge(s.status)} <button id="r-close" class="btn small">✕ Close</button></div></div>
+        <div><button id="r-close" class="btn small">✕ Close</button></div></div>
       <div class="grid2">
         <div><label>Shift กะ</label><select id="r-shift">${shiftOptions(s.shift_name)}</select></div>
         <div><label>Start เริ่ม</label><input id="r-in" type="datetime-local" value="${toLocalInput(s.clock_in)}"></div>
         <div><label>End สิ้นสุด</label><input id="r-out" type="datetime-local" value="${toLocalInput(s.clock_out)}"></div>
         <div><label>Remark หมายเหตุ</label><input id="r-remark" value="${esc(s.remark)}"></div>
-        <div><label>Reviewed by ตรวจสอบโดย</label><input id="r-reviewed" value="${esc(s.reviewed_by)}"></div>
-        <div><label>Approved by อนุมัติโดย</label><input id="r-approved" value="${esc(s.approved_by)}"></div>
       </div>
       <div class="grid2">
         <div><label>Normal hours ปกติ</label><input id="r-normal" type="number" step="0.05" value="${s.normal_hrs}"></div>
@@ -357,12 +397,11 @@ function renderReview(s) {
         <span class="chip">Not recorded: <b>${fmtH(s.unassigned_hrs)}</b></span></div>
       <div class="toolbar" style="margin-top:14px">
         <button id="r-save" class="btn primary">Save <small>บันทึก</small></button>
-        <button id="r-approve" class="btn go" ${s.clock_out ? '' : 'disabled'}>✔ Approve <small>อนุมัติ</small></button>
         <button id="r-delete" class="btn danger">Delete shift</button>
       </div>
     </div>
     <div class="card scroll-x"><b>Activities กิจกรรม</b>
-      <table class="tbl"><thead><tr><th>Activity</th><th>Customer</th><th>Site</th><th>E-order</th><th>Start</th><th>End</th><th>SAN/ABS</th><th>Job</th><th>Batch</th><th>Ton</th><th>Trips</th><th>Pallets/Qty</th>
+      <table class="tbl"><thead><tr><th>Activity</th><th>Customer</th><th>Site</th><th>E-order</th><th>Job ref</th><th>Start</th><th>End</th><th>SAN/ABS</th><th>Role</th><th>Batch</th><th>kg</th><th>Trips</th><th>Pallets/Qty</th>
         <th>Note</th><th class="num">Hours</th><th></th></tr></thead>
         <tbody>${s.segments.map((g) => segRow(g, s.id)).join('')}${segRow(null, s.id)}</tbody></table></div>`;
 
@@ -371,16 +410,12 @@ function renderReview(s) {
   lockSync();
   const collect = (extra = {}) => ({
     id: s.id, shift_name: $('#r-shift').value, clock_in: $('#r-in').value, clock_out: $('#r-out').value,
-    remark: $('#r-remark').value, reviewed_by: $('#r-reviewed').value, approved_by: $('#r-approved').value,
+    remark: $('#r-remark').value,
     hours_locked: $('#r-lock').checked, normal_hrs: $('#r-normal').value, ot15_hrs: $('#r-ot15').value,
     ot3_hrs: $('#r-ot3').value, status: s.status === 'approved' ? 'closed' : s.status, ...extra,
   });
   $('#r-save').onclick = async () => {
     try { renderReview(await admin('/api/admin/shift', collect())); toast('Saved / บันทึกแล้ว'); } catch (e) { fail(e); }
-  };
-  $('#r-approve').onclick = async () => {
-    if (!$('#r-approved').value.trim()) return toast('Enter "Approved by" first / กรอกชื่อผู้อนุมัติ', true);
-    try { renderReview(await admin('/api/admin/shift', collect({ status: 'approved' }))); toast('Approved / อนุมัติแล้ว'); } catch (e) { fail(e); }
   };
   $('#r-delete').onclick = async () => {
     const ok = await choose(`Delete this shift and all its activities?<br><small>${esc(s.code)} ${esc(s.work_date)}</small>`,
@@ -396,7 +431,8 @@ function renderReview(s) {
         renderReview(await admin('/api/admin/segment', {
           id: tr.dataset.id || null, shift_id: +tr.dataset.shift, activity_key: val('activity_key'),
           customer: val('customer'), support_site: val('support_site'), eorder: val('eorder'), start_ts: val('start_ts'), end_ts: val('end_ts'),
-          qty: val('qty'), tons: val('tons'), trips: val('trips'), product: val('product'), role: val('role'), batch: val('batch'), note: val('note'),
+          qty: val('qty'), tons: val('kg') === '' ? '' : +val('kg') / 1000, trips: val('trips'), product: val('product'), role: val('role'), batch: val('batch'), note: val('note'),
+          job_type: val('job_type'), job_no: val('job_no'), pack_type: val('pack_type'),
           downtime: tr.dataset.downtime || null,
         }));
         toast('Saved / บันทึกแล้ว');
@@ -576,6 +612,7 @@ function renderExport() {
   $('#n-add').onclick = addShift;
   $('#d-date').onchange = () => { closeReview(); loadDash(); };
   $('#d-refresh').onclick = loadDash;
+  $('#d-only-flagged').onchange = (ev) => { onlyFlagged = ev.target.checked; if (lastBoard) renderDash(lastBoard); };
   $('#plan-file').onchange = (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) uploadPlan(f); };
   $('#d-prev').onclick = () => shiftDays(-1);
   $('#d-next').onclick = () => shiftDays(1);

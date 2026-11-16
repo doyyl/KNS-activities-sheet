@@ -405,3 +405,12 @@ input.required, #wz-qty.required { border-color: var(--brand); border-width: 1px
 .ot-hint { background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .plan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .plan-head label.btn { cursor: pointer; text-align: center; }
+
+/* hour : minute pickers and the job reference row on the time step */
+.hm { display: grid; grid-template-columns: 1fr auto 1fr; gap: 4px; align-items: center; }
+.hm select { padding-left: 6px; padding-right: 2px; }
+.job-row { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 8px; }
+.job-row input { font-size: 1.1rem; }
+.time-pick { grid-template-columns: 1fr 1fr; }
+.time-pick .f-dur { grid-column: 1 / -1; display: flex; justify-content: center; align-items: baseline; gap: 8px; padding: 6px; }
+.time-pick .hm select { padding: 14px 4px 14px 10px; }

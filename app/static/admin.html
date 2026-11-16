@@ -65,12 +65,13 @@
           <span class="muted" id="d-plan-sum"></span></div>
           <label class="btn small" title="Choose the Vanbox planning .xlsx downloaded from SharePoint">⟳ Update plan <small>อัปเดตแผนจาก Excel</small>
             <input type="file" id="plan-file" accept=".xlsx,.xlsm" hidden></label></div>
-          <div class="muted" style="margin-top:4px">Tick the van boxes to pack: only ticked boxes appear on the packers' phones.
-            <small>ติ๊กตู้ที่ให้แพ็ค พนักงานจะเห็นเฉพาะตู้ที่ติ๊ก</small></div>
+          <div class="muted" style="margin-top:4px">Packers see every box not fully packed from the last 3 days. ★ marks the ones to do first; Done closes a box.
+            <small>พนักงานเห็นทุกตู้ที่ยังแพ็คไม่ครบย้อนหลัง 3 วัน · ★ = ให้ทำก่อน · ปิดตู้ = เอาออกจากรายการ</small></div>
           <table class="tbl" id="d-plan"></table></div>
         <div class="card scroll-x"><b>Downtime <small>เครื่องหยุด / ต้องรอ ในงานแพ็ค</small></b> <span class="muted" id="d-dt-sum"></span>
           <div class="chips" id="d-dt-chips" style="margin-top:8px"></div><table class="tbl" id="d-dt"></table></div>
         <div class="card scroll-x"><b>Who worked <small>ใครมาบ้าง · คลิกเพื่อตรวจสอบ/แก้ไข</small></b>
+          <label style="float:right;font-weight:400"><input type="checkbox" id="d-only-flagged" style="width:auto"> Only with warnings <small>เฉพาะที่ต้องตรวจ</small></label>
           <table class="tbl" id="d-people"></table></div>
         <div class="card"><b>No entries <small>ยังไม่บันทึกงาน</small></b> <span class="muted" id="d-missing-n"></span>
           <div class="chips" id="d-missing" style="margin-top:8px"></div></div>

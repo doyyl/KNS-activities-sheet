@@ -36,6 +36,9 @@ SHIFTS = {s['code']: s for s in CONFIG['shifts']}
 HOURS = CONFIG['hours']
 DOWNTIME = {d['key']: d for d in CONFIG['downtime_reasons']}
 ROLES = {'pack': 'Packer', 'fl': 'FL driver'}
+JOB_TYPES = {j['key']: j for j in CONFIG['job_types']}
+PACK_TYPES = {p['key']: p for p in CONFIG['pack_types']}
+MAX_TONS = 500  # one packing entry; the column holds tons, the form takes kg
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS employees(
@@ -89,6 +92,7 @@ CREATE TABLE IF NOT EXISTS packing_plan(
   vanbox TEXT NOT NULL DEFAULT '',
   cleaning TEXT NOT NULL DEFAULT '',
   released INTEGER NOT NULL DEFAULT 0,
+  closed INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL DEFAULT '',
   updated TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_plan_date ON packing_plan(plan_date);
@@ -129,11 +133,13 @@ def init_db():
     con.executescript(SCHEMA)
     cols = [r['name'] for r in con.execute('PRAGMA table_info(activities)')]
     for col, kind in (('customer', 'TEXT'), ('trips', 'INTEGER'), ('product', 'TEXT'), ('tons', 'REAL'), ('batch', 'TEXT'),
-                      ('downtime', 'TEXT'), ('role', 'TEXT')):
+                      ('downtime', 'TEXT'), ('role', 'TEXT'), ('job_type', 'TEXT'), ('job_no', 'TEXT'), ('pack_type', 'TEXT')):
         if col not in cols:
             con.execute('ALTER TABLE activities ADD COLUMN %s %s' % (col, kind))
-    if 'released' not in [r['name'] for r in con.execute('PRAGMA table_info(packing_plan)')]:
-        con.execute('ALTER TABLE packing_plan ADD COLUMN released INTEGER NOT NULL DEFAULT 0')
+    cols = [r['name'] for r in con.execute('PRAGMA table_info(packing_plan)')]
+    for col in ('released', 'closed'):
+        if col not in cols:
+            con.execute('ALTER TABLE packing_plan ADD COLUMN %s INTEGER NOT NULL DEFAULT 0' % col)
     cols = [r['name'] for r in con.execute('PRAGMA table_info(employees)')]
     for col, kind in (('pin_hash', 'TEXT'), ('pin_changed', 'INTEGER NOT NULL DEFAULT 0')):
         if col not in cols:  # pin_hash NULL = still on the default PIN
@@ -339,6 +345,15 @@ def open_shift_id(con, code):
     return r['id'] if r else None
 
 
+def _job(body):
+    """Loading / unloading / preparation: which job it was (Export 3, Domestic 9+10...) and how it was packed."""
+    job_type = (body.get('job_type') or '').strip() or None
+    pack_type = (body.get('pack_type') or '').strip() or None
+    if job_type not in (None, *JOB_TYPES) or pack_type not in (None, *PACK_TYPES):
+        raise ApiError(400, 'Unknown job type / ประเภทงานไม่ถูกต้อง')
+    return {'job_type': job_type, 'job_no': str(body.get('job_no') or '').strip()[:30] or None, 'pack_type': pack_type}
+
+
 def _number(body, name, label, integer=False, required=False):
     v = body.get(name)
     if v in (None, ''):
@@ -401,7 +416,10 @@ def validate_segment(body):
     trips = _number(body, 'trips', ('Trips', 'จำนวนเที่ยว'), integer=True) if act.get('trips') and not fl else None
     tons = _number(body, 'tons', ('Tons', 'จำนวนตัน'), required=act.get('tons') == 'required') \
         if act.get('tons') and not fl else None
-    return {'activity_key': key, 'customer': customer if act.get('needs_customer') else None,
+    if tons is not None and tons > MAX_TONS:  # a page opened before the form changed to kg still sends kg
+        raise ApiError(400, 'Weight is too large. Refresh the page and enter kg / น้ำหนักมากเกินไป กรุณารีเฟรชหน้าแล้วกรอกเป็นกิโลกรัม')
+    job = _job(body) if act.get('eorder') else {'job_type': None, 'job_no': None, 'pack_type': None}
+    return {'activity_key': key, 'customer': customer if act.get('needs_customer') else None, **job,
             'support_site': site if act.get('needs_site') else None, 'eorder': eorder, 'qty': qty,
             'trips': trips, 'product': product if act.get('products') else None, 'tons': tons,
             'batch': ((body.get('batch') or '').strip() or None) if act.get('products') and not fl else None,
@@ -409,7 +427,8 @@ def validate_segment(body):
             'note': (body.get('note') or '').strip()}
 
 
-SEG_COLS = ('activity_key', 'customer', 'support_site', 'eorder', 'qty', 'trips', 'product', 'tons', 'batch', 'downtime', 'role', 'note')
+SEG_COLS = ('activity_key', 'customer', 'support_site', 'eorder', 'qty', 'trips', 'product', 'tons', 'batch', 'downtime', 'role',
+            'job_type', 'job_no', 'pack_type', 'note')
 
 
 def insert_segment(con, shift_id, f, start, end):
@@ -564,7 +583,9 @@ def api_board(con, q, body):
     missing = [dict(r) for r in con.execute(
         'SELECT code, name_th, name_en, department FROM employees WHERE active = 1 ORDER BY department, code')
         if r['code'] not in present]
-    return {'date': day, 'shifts': shifts, 'missing': missing, 'plan': plan_rows(con, day, day)}
+    used = {g['batch'] for s in shifts for g in s['segments'] if g['batch']}  # van boxes packed today, whatever their plan date
+    packed = [r for r in plan_rows(con, '0000-01-01', '9999-12-31') if r['batch'] in used] if used else []
+    return {'date': day, 'shifts': shifts, 'missing': missing, 'plan': plan_rows(con, day, day), 'packed': packed}
 
 
 def api_shift_get(con, q, body):
@@ -698,11 +719,11 @@ def plan_rows(con, d_from, d_to):
 
 
 def api_plan(con, q, body):
-    """For the packing screen: every van box not fully packed yet (any date), plus the day's own boxes."""
+    """For the packing screen: the day's van boxes, plus recent and coming ones not fully packed yet."""
     day = (q.get('date') or now().strftime('%Y-%m-%d'))[:10]
-    datetime.strptime(day, '%Y-%m-%d')
-    out = [r for r in plan_rows(con, '0000-01-01', '9999-12-31')
-           if r['plan_date'] == day or r['packed_t'] * 1000 < (r['weight_kg'] or 0)]
+    first = (datetime.strptime(day, '%Y-%m-%d') - timedelta(days=CONFIG.get('plan_days_back', 3))).strftime('%Y-%m-%d')
+    out = [r for r in plan_rows(con, first, '9999-12-31') if not r['closed']
+           and (r['plan_date'] == day or r['packed_t'] * 1000 < (r['weight_kg'] or 0))]
     return {'date': day, 'plan': out}
 
 
@@ -720,11 +741,13 @@ def api_recalc(con, q, body):
 
 
 def api_plan_release(con, q, body):
-    """The supervisor chooses which van boxes the packers can pick."""
+    """The supervisor stars van boxes for the packers ('released'), or closes boxes that will not be packed ('closed')."""
     batches = [str(b) for b in body.get('batches') or []]
     with con:
-        for b in batches:
-            con.execute('UPDATE packing_plan SET released = ? WHERE batch = ?', (1 if body.get('released') else 0, b))
+        for col in ('released', 'closed'):
+            if col in body:
+                con.executemany('UPDATE packing_plan SET %s = ? WHERE batch = ?' % col,
+                                [(1 if body[col] else 0, b) for b in batches])
     return {'ok': True}
 
 
@@ -765,7 +788,7 @@ def range_data(con, d_from, d_to, code=None):
         args.append(code)
     segs = rows(con.execute(
         f"""SELECT a.activity_key, a.customer, a.support_site, a.product, a.start_ts, a.end_ts,
-                  a.qty, a.trips, a.tons, a.batch, a.downtime, a.role, s.work_date, s.code
+                  a.qty, a.trips, a.tons, a.batch, a.downtime, a.role, a.job_type, a.job_no, a.pack_type, s.work_date, s.code
            FROM activities a JOIN shifts s ON s.id = a.shift_id
            WHERE {where} ORDER BY s.work_date, a.start_ts, s.code, a.id""", args))
     for s in segs:
@@ -947,7 +970,7 @@ def export_rows(con, kind, d_from, d_to):
     elif kind == 'raw':
         yield ['SegmentID', 'Date', 'OP', 'Name', 'Department', 'ShiftName', 'Cost center', 'Activity',
                'Activity (TH)', 'Customer', 'Support site', 'Product', 'Role', 'Batch', 'E-order', 'Start', 'End', 'Hours', 'Ton',
-               'Trips', 'Qty', 'Downtime (min)', 'Downtime', 'Note']
+               'Trips', 'Qty', 'Job', 'Job no', 'Pack', 'Downtime (min)', 'Downtime', 'Note']
         for s in shifts:
             for g in s['segments']:
                 a = ACTIVITIES.get(g['activity_key'], {'en': g['activity_key'], 'th': ''})
@@ -956,6 +979,7 @@ def export_rows(con, kind, d_from, d_to):
                        a.get('group', ''), a['en'],
                        a['th'], g['customer'] or '', g['support_site'] or '', g['product'] or '', ROLES.get(g['role'], ''), g['batch'] or '', eo, g['start_ts'],
                        g['end_ts'] or '', g['hours'], _blank(g['tons']), _blank(g['trips']), _blank(g['qty']),
+                       JOB_TYPES.get(g['job_type'], {}).get('en', ''), g['job_no'] or '', PACK_TYPES.get(g['pack_type'], {}).get('en', ''),
                        *_downtime_cols(g['downtime']), g['note']]
     else:
         raise ApiError(400, 'Unknown export')
@@ -1115,6 +1139,8 @@ class Handler(BaseHTTPRequestHandler):
                                         'support_sites': CONFIG['support_sites'],
                                         'customers': CONFIG['customers'], 'work_types': CONFIG['work_types'], 'shifts': CONFIG['shifts'],
                                         'downtime_reasons': CONFIG['downtime_reasons'],
+                                        'job_types': CONFIG['job_types'], 'pack_types': CONFIG['pack_types'],
+                                        'attendance_departments': CONFIG.get('attendance_departments', []),
                                         'now': fmt(now())})
             if path == '/api/employees' and method == 'GET':
                 return self._send(200, rows(con.execute(

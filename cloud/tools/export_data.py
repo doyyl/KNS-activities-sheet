@@ -17,10 +17,10 @@ TABLES = {
     'shifts': ['id', 'code', 'work_date', 'shift_name', 'clock_in', 'clock_out', 'normal_hrs', 'ot15_hrs', 'ot3_hrs',
                'hours_locked', 'remark', 'reviewed_by', 'approved_by', 'status'],
     'activities': ['id', 'shift_id', 'activity_key', 'customer', 'support_site', 'eorder', 'start_ts', 'end_ts', 'qty',
-                   'note', 'trips', 'product', 'tons', 'batch', 'downtime', 'role'],
+                   'note', 'trips', 'product', 'tons', 'batch', 'downtime', 'role', 'job_type', 'job_no', 'pack_type'],
     'shift_reports': ['work_date', 'shift', 'data', 'updated'],
     'packing_plan': ['batch', 'plan_date', 'eta', 'line', 'order_no', 'material', 'description', 'product', 'silo',
-                     'trip_no', 'weight_kg', 'vanbox', 'cleaning', 'released', 'source', 'updated'],
+                     'trip_no', 'weight_kg', 'vanbox', 'cleaning', 'released', 'closed', 'source', 'updated'],
 }
 
 

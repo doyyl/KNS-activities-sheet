@@ -175,7 +175,8 @@ function segTags(s) {
   if (s.product) tags.push(`<span class="tag prod">${esc(s.product)}</span>`);
   if (s.role === 'fl') tags.push('<span class="tag">🚜 FL driver ขับ FL</span>');
   if (s.batch) tags.push(`<span class="tag">📦 ${esc(s.batch)}</span>`);
-  if (s.tons !== null && s.tons !== undefined) tags.push(`<span class="tag">${esc(s.tons)} ton</span>`);
+  if (jobText(s)) tags.push(`<span class="tag">${esc(jobText(s))}</span>`);
+  if (s.tons !== null && s.tons !== undefined) tags.push(`<span class="tag">${fmtN(s.tons * 1000)} kg</span>`);
   if (s.trips !== null && s.trips !== undefined) tags.push(`<span class="tag">${esc(s.trips)} เที่ยว</span>`);
   if (s.qty !== null && s.qty !== undefined) {
     const unit = ACT[s.activity_key] && ACT[s.activity_key].qty ? ACT[s.activity_key].qty.en : 'Qty';
@@ -189,7 +190,8 @@ function segTags(s) {
 
 function resetWizard() {
   Object.assign(wiz, { step: 'type', type: null, key: null, customer: null, site: null, product: null, eorder: null,
-    role: null, line: null, batch: null, start: null, end: null, trips: '', tons: '', qty: '', note: '', downtime: [] });
+    role: null, line: null, batch: null, start: null, end: null, trips: '', tons: '', qty: '', note: '', downtime: [],
+    job_type: null, job_no: '', pack_type: null });
 }
 
 // ---------------------------------------------------------------- packing plan (van boxes from the Vanbox planning file)
@@ -203,6 +205,7 @@ async function loadPlan(force) {
 }
 const planRow = (batch) => plan.rows.find((r) => r.batch === batch);
 const tons = (kg) => (+kg || 0) / 1000;
+const MIN_KG = 100;  // packing weight is typed in kg; anything smaller was typed in tons
 const shortName = (d) => String(d || '').replace(/®/g, '').replace(/\s*VAN BOX\s*/i, ' ').replace(/\s+/g, ' ').trim();
 
 // Van boxes in the order they arrive: ETA, then trip number.
@@ -396,23 +399,25 @@ function otHours(a, b, sh) {
   return sh ? Math.max(0, b - Math.max(a, sh[1])) : 0;
 }
 
-// Start / end drop-downs: every 30 minutes plus the shift's own start and end (e.g. 18:30); times after the shift end say OT.
-function timeOptions(from, to, selected, sh, isEnd) {
-  const vals = new Set();
-  for (let h = Math.ceil(from * 2) / 2; h <= to; h += 0.5) vals.add(h);
-  for (const v of [...(sh ? [sh[0], sh[1], sh[1] - 24] : []), selected]) if (v >= from && v <= to) vals.add(v);
-  return [...vals].sort((x, y) => x - y).map((v) => {
-    const ot = sh && (isEnd ? otHours(v - 0.01, v, sh) : otHours(v, v + 0.01, sh)) > 0;
-    return `<option value="${v}" ${v === selected ? 'selected' : ''}>${hm(v)}${ot ? '  · OT' : ''}</option>`;
-  }).join('');
+// Start / end pickers: hour and minute (10-minute steps) side by side; hours after the shift end say OT.
+const snap = (h) => Math.round(h * 60) / 60;
+function timeSelects(id, value, sh, isEnd) {
+  const H = Math.floor(value + 1e-9), M = Math.round((value - H) * 60);
+  const hours = [...Array(isEnd ? 25 : 24).keys()];
+  const mins = [...new Set([0, 10, 20, 30, 40, 50, M])].sort((x, y) => x - y);
+  return `<div class="hm"><select id="${id}-h">${hours.map((h) =>
+    `<option value="${h}" ${h === H ? 'selected' : ''}>${pad(h)}${sh && otHours(h, h + 0.01, sh) > 0 ? ' · OT' : ''}</option>`).join('')}</select>
+    <b>:</b><select id="${id}-m" ${H === 24 ? 'disabled' : ''}>${mins.map((m) =>
+    `<option value="${m}" ${m === M ? 'selected' : ''}>${pad(m)}</option>`).join('')}</select></div>`;
 }
+const readTime = (id) => snap(Math.min(+$(`#${id}-h`).value + +$(`#${id}-m`).value / 60, 24));
 
 function defaultStart() {
   const ends = segs().map((s) => s.end_ts).filter(Boolean).sort();
   const sh = shiftSpan();
-  if (!ends.length) return sh ? sh[0] : 8;
+  if (!ends.length) return sh ? snap(sh[0]) : 8;
   const last = ends[ends.length - 1];
-  return last.slice(0, 10) > day ? 23.5 : Math.min(toHours(last.slice(11, 16)), 23.5);
+  return last.slice(0, 10) > day ? 23.5 : Math.min(snap(toHours(last.slice(11, 16))), 23.5);
 }
 
 function renderTime(a) {
@@ -420,8 +425,8 @@ function renderTime(a) {
   const sh = shiftSpan();
   if (wiz.start === null) wiz.start = defaultStart();
   if (wiz.end === null || wiz.end <= wiz.start) {
-    wiz.end = Math.min(wiz.start + 1, 24);
-    if (sh && sh[1] > wiz.start && sh[1] < wiz.end) wiz.end = sh[1];  // stop at the shift end, e.g. 18:30
+    wiz.end = snap(Math.min(wiz.start + 1, 24));
+    if (sh && sh[1] > wiz.start && sh[1] < wiz.end) wiz.end = snap(sh[1]);  // stop at the shift end, e.g. 18:30
   }
   const taken = segs().map((s) => `${hhmm(s.start_ts)}–${endLabel(s.end_ts)}`);
   const hours = Math.round((wiz.end - wiz.start) * 100) / 100;
@@ -432,8 +437,8 @@ function renderTime(a) {
   $('#wz-title').innerHTML = fl ? 'Start & end time <small>เวลาเริ่ม-จบงาน</small>' : 'Time & amount <small>เวลาและจำนวน</small>';
   $('#wz-body').innerHTML = `
     <div class="time-pick">
-      <div><label for="wz-start">Start <small>เริ่ม</small></label><select id="wz-start">${timeOptions(0, 23.5, wiz.start, sh, false)}</select></div>
-      <div><label for="wz-end">End <small>ถึง</small></label><select id="wz-end">${timeOptions(wiz.start + 0.01, 24, wiz.end, sh, true)}</select></div>
+      <div><label for="wz-start">Start <small>เริ่ม</small></label>${timeSelects('wz-start', wiz.start, sh, false)}</div>
+      <div><label for="wz-end">End <small>ถึง</small></label>${timeSelects('wz-end', wiz.end, sh, true)}</div>
       <div class="f-dur"><small>Hours ชม.</small><b>${hours}</b></div>
     </div>
     ${shiftNote ? `<div class="muted taken">${shiftNote}</div>` : ''}
@@ -441,29 +446,62 @@ function renderTime(a) {
     ${taken.length ? `<div class="muted taken">Already recorded บันทึกแล้ว: ${taken.join(', ')}</div>` : ''}
     ${fl ? '' : `${wiz.batch && planRow(wiz.batch) ? `<div class="plan-hint">📦 Van box ${esc(wiz.batch)}: plan <b>${fmtN(tons(planRow(wiz.batch).weight_kg))} t</b>,
       packed so far <b>${fmtN(planRow(wiz.batch).packed_t)} t</b> <small>แผน / แพ็คไปแล้ว</small></div>` : ''}
+    ${a.eorder ? jobHtml() : ''}
     <div class="amounts">
-      ${a.tons ? `<div><label for="wz-tons">Tons <small>จำนวนตัน${a.tons === 'required' ? ' *' : ''}</small></label>
-        <input id="wz-tons" type="number" inputmode="decimal" step="any" min="0" class="${a.tons === 'required' ? 'required' : ''}" value="${esc(wiz.tons)}"></div>` : ''}
+      ${a.tons ? `<div><label for="wz-tons">Weight (kg) <small>น้ำหนัก (กก.)${a.tons === 'required' ? ' *' : ''}</small></label>
+        <input id="wz-tons" type="number" inputmode="decimal" step="any" min="0" placeholder="28875" class="${a.tons === 'required' ? 'required' : ''}" value="${esc(wiz.tons)}"></div>` : ''}
       ${a.qty ? `<div><label for="wz-qty">${esc(a.qty.en)} <small>${esc(a.qty.th)}${a.qty.required ? ' *' : ''}</small></label>
         <input id="wz-qty" type="number" inputmode="numeric" step="${a.qty.integer ? 1 : 'any'}" min="0" class="${a.qty.required ? 'required' : ''}" value="${esc(wiz.qty)}"></div>` : ''}
       ${a.trips ? `<div><label for="wz-trips">Trips <small>จำนวนเที่ยว</small></label>
         <input id="wz-trips" type="number" inputmode="numeric" step="1" min="0" value="${esc(wiz.trips)}"></div>` : ''}
     </div>
     ${a.products ? downtimeHtml() : ''}
+    ${a.tasks ? `<label>Tasks <small>งานที่ทำ (แตะเพื่อเลือก)</small></label><div class="pills">${a.tasks.map((t) =>
+      `<button type="button" class="pill ${wiz.note.split(',').map((x) => x.trim()).includes(t) ? 'on' : ''}" data-task="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
     <label for="wz-note">Remark / problem <small>หมายเหตุ / ปัญหาที่พบ (ไม่บังคับ)</small></label>
     <input id="wz-note" placeholder="Transport no., problem… / เลขรถ, ปัญหาที่เจอ" value="${esc(wiz.note)}">`}
     <button id="wz-save" class="btn go big">✔ Save ${hours} hour${hours === 1 ? '' : 's'} <small>บันทึก ${hours} ชั่วโมง</small></button>`;
   const remember = () => {
-    for (const f of ['tons', 'qty', 'trips', 'note']) if ($('#wz-' + f)) wiz[f] = $('#wz-' + f).value;
+    for (const f of ['tons', 'qty', 'trips', 'note', 'job_no']) if ($('#wz-' + f)) wiz[f] = $('#wz-' + f).value;
     wiz.downtime = $$('.dt-row').map((r) => ({ reason: $('.dt-reason', r).value, minutes: $('.dt-min', r).value, note: $('.dt-note', r).value }));
   };
   if ($('#dt-add')) $('#dt-add').onclick = () => { remember(); wiz.downtime.push({ reason: '', minutes: '', note: '' }); renderTime(a); };
   $$('.dt-del').forEach((b) => (b.onclick = () => { remember(); wiz.downtime.splice(+b.closest('.dt-row').dataset.i, 1); renderTime(a); }));
   $$('.dt-reason').forEach((s) => (s.onchange = () => { remember(); renderTime(a); }));
-  $('#wz-start').onchange = () => { remember(); wiz.start = +$('#wz-start').value; renderTime(a); };
-  $('#wz-end').onchange = () => { remember(); wiz.end = +$('#wz-end').value; renderTime(a); };
+  $$('#wz-start-h, #wz-start-m').forEach((el) => (el.onchange = () => { remember(); wiz.start = Math.min(readTime('wz-start'), 23.5); renderTime(a); }));
+  $$('#wz-end-h, #wz-end-m').forEach((el) => (el.onchange = () => {
+    remember();
+    if (readTime('wz-end') <= wiz.start) toast('End must be after start / เวลาจบต้องหลังเวลาเริ่ม', true);
+    else wiz.end = readTime('wz-end');
+    renderTime(a);
+  }));
+  $$('#wz-body [data-job]').forEach((b) => (b.onclick = () => {
+    remember();
+    wiz[b.dataset.job] = wiz[b.dataset.job] === b.dataset.v ? null : b.dataset.v;
+    renderTime(a);
+  }));
+  $$('#wz-body [data-task]').forEach((b) => (b.onclick = () => {
+    remember();
+    const list = wiz.note.split(',').map((x) => x.trim()).filter(Boolean);
+    wiz.note = (list.includes(b.dataset.task) ? list.filter((x) => x !== b.dataset.task) : [...list, b.dataset.task]).join(', ');
+    renderTime(a);
+  }));
   $('#wz-save').onclick = () => { remember(); saveEntry(a); };
 }
+
+// Loading / unloading / preparation: which job (Export 3, Domestic 9+10) and how it is packed. All optional.
+function jobHtml() {
+  const pills = (field, list, text) => list.map((x) =>
+    `<button type="button" class="pill ${wiz[field] === x.key ? 'on' : ''}" data-job="${field}" data-v="${esc(x.key)}">${text(x)}</button>`).join('');
+  return `<label>Job <small>งาน (ไม่บังคับ)</small></label>
+    <div class="job-row"><div class="pills">${pills('job_type', CFG.job_types, (x) => `${esc(x.en)} <small>${esc(x.th)}</small>`)}</div>
+      <input id="wz-job_no" inputmode="text" placeholder="No. เลขงาน เช่น 3 หรือ 9+10" value="${esc(wiz.job_no)}"></div>
+    <div class="pills">${pills('pack_type', CFG.pack_types, (x) => esc(x.en))}</div>`;
+}
+const jobText = (g) => {
+  const t = CFG.job_types.find((x) => x.key === g.job_type), p = CFG.pack_types.find((x) => x.key === g.pack_type);
+  return [t || g.job_no ? `${t ? t.short + '.' : '#'}${g.job_no || ''}` : '', p ? p.en : ''].filter(Boolean).join(' ');
+};
 
 // Packing stops during this entry: cause + minutes each; "Other" needs a written reason.
 function downtimeHtml() {
@@ -492,7 +530,14 @@ function tsAt(hour) {
 async function saveEntry(a) {
   const fl = !!a.products && wiz.role === 'fl';
   if (fl) Object.assign(wiz, { tons: '', qty: '', trips: '', note: '', downtime: [], batch: '' });
-  else if (a.tons === 'required' && !(+wiz.tons > 0)) return toast('Enter tons / กรอกจำนวนตัน', true);
+  else if (a.tons === 'required' && !(+wiz.tons > 0)) return toast('Enter the weight in kg / กรอกน้ำหนักเป็นกิโลกรัม', true);
+  if (!fl && a.tons && wiz.tons !== '' && +wiz.tons < MIN_KG) return toast('Weight is in kg, e.g. 28875 / กรอกน้ำหนักเป็นกิโลกรัม เช่น 28875', true);
+  const box = !fl && wiz.batch ? planRow(wiz.batch) : null;  // the form takes kg; the server keeps tons
+  if (box && box.weight_kg && +wiz.tons > 0) {
+    const total = box.packed_t * 1000 + +wiz.tons;
+    if ((total > box.weight_kg * 1.2 || total < box.weight_kg * 0.5) &&
+      !confirm(`Van box plan ${fmtN(box.weight_kg)} kg, packed with this entry ${fmtN(total)} kg.\nแผนตู้ ${fmtN(box.weight_kg)} กก. รวมรายการนี้แพ็คได้ ${fmtN(total)} กก.\n\nSave anyway? บันทึกต่อไหม`)) return;
+  }
   if (!fl && a.qty && a.qty.required && !(+wiz.qty > 0)) return toast(`Enter ${a.qty.en} / กรอก${a.qty.th}`, true);
   const hours = Math.round((wiz.end - wiz.start) * 100) / 100;
   for (const d of wiz.downtime) {
@@ -505,8 +550,9 @@ async function saveEntry(a) {
     me = await api('/api/entry', {
       date: day, shift_name: currentShift(), activity_key: wiz.key,
       customer: wiz.customer, support_site: wiz.site, product: wiz.product, eorder: wiz.eorder, batch: wiz.batch || '',
-      ranges: [[tsAt(wiz.start), tsAt(wiz.end)]], tons: wiz.tons, qty: wiz.qty, trips: wiz.trips, note: wiz.note,
+      ranges: [[tsAt(wiz.start), tsAt(wiz.end)]], tons: wiz.tons === '' ? '' : +wiz.tons / 1000, qty: wiz.qty, trips: wiz.trips, note: wiz.note,
       downtime: a.products ? wiz.downtime : [], role: a.products ? wiz.role : null,
+      job_type: wiz.job_type, job_no: wiz.job_no, pack_type: wiz.pack_type,
     });
     storeShift(currentShift());
     if (wiz.batch) loadPlan(true);  // packed tons changed

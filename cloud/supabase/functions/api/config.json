@@ -101,7 +101,15 @@
    "group": "12001 - Warehouse",
    "needs_customer": "optional",
    "type": "wh",
-   "trips": true
+   "trips": true,
+   "tasks": [
+    "In-out",
+    "ตามงาน",
+    "สรุปงาน / ส่งเมล",
+    "มูฟงาน",
+    "เตรียมสต๊อก",
+    "Count"
+   ]
   },
   {
    "key": "loading_loose_bag",
@@ -240,9 +248,16 @@
    "type": "other"
   },
   {
+   "key": "training",
+   "en": "Training",
+   "th": "อบรม / เทรนนิ่ง",
+   "group": "Indirect / งานสนับสนุน",
+   "type": "other"
+  },
+  {
    "key": "overhead",
    "en": "Overhead",
-   "th": "เก็บขยะ / อบรม / ทำความสะอาด",
+   "th": "เก็บขยะ / ทำความสะอาด",
    "group": "Indirect / งานสนับสนุน",
    "type": "other"
   },
@@ -496,6 +511,56 @@
  ],
  "holidays": [],
  "entry_days_back": 7,
+ "plan_days_back": 3,
+ "attendance_departments": [
+  "wh",
+  "pk",
+  "Inventory Staff",
+  "support m2"
+ ],
+ "job_types": [
+  {
+   "key": "export",
+   "en": "Export",
+   "th": "ส่งออก",
+   "short": "Ex"
+  },
+  {
+   "key": "domestic",
+   "en": "Domestic",
+   "th": "ในประเทศ",
+   "short": "Do"
+  },
+  {
+   "key": "transfer",
+   "en": "Transfer",
+   "th": "ย้าย",
+   "short": "Tr"
+  },
+  {
+   "key": "return",
+   "en": "Return load",
+   "th": "ของกลับ",
+   "short": "Rt"
+  }
+ ],
+ "pack_types": [
+  {
+   "key": "pallet",
+   "en": "On pallet",
+   "th": "พาเลท"
+  },
+  {
+   "key": "bb",
+   "en": "Big bag",
+   "th": "BB"
+  },
+  {
+   "key": "loose",
+   "en": "Loose",
+   "th": "Loose"
+  }
+ ],
  "downtime_reasons": [
   {
    "key": "machine",
