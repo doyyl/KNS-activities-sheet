@@ -574,21 +574,27 @@ const apiPlanImport: Handler = async (db, q, body) => {
       throw new ApiError(400, `Each plan line needs a batch and a date inside ${dFrom}..${dTo}`);
     }
   }
-  const batches = rows.map((r) => String(r.batch).trim());
+  // Everything goes to the database in two statements: one round trip per box made a full month take over a minute.
+  // A batch listed twice keeps its last line; ON CONFLICT cannot update the same row twice in one statement.
+  const byBatch = new Map<string, Row>();
+  for (const r of rows) {
+    const batch = String(r.batch).trim();
+    const line: Row = { batch };
+    for (const f of PLAN_FIELDS) line[f] = r[f] ?? (['trip_no', 'weight_kg', 'eta'].includes(f) ? null : '');
+    byBatch.set(batch, line);
+  }
+  // ::text::jsonb, so the driver sends the JSON as it is instead of encoding it a second time.
+  const lines = JSON.stringify([...byBatch.values()]);
+  const cols = PLAN_FIELDS.join(', ');
   let removed = 0;
   await db.tx(async (t) => {
-    const old = await t.q('SELECT batch FROM packing_plan WHERE plan_date BETWEEN $1 AND $2', [dFrom, dTo]);
-    for (const o of old) {
-      if (!batches.includes(o.batch)) { await t.q('DELETE FROM packing_plan WHERE batch = $1', [o.batch]); removed++; }
-    }
-    const n = PLAN_FIELDS.length;
-    for (const r of rows) {
-      const vals = PLAN_FIELDS.map((f) => r[f] ?? (['trip_no', 'weight_kg', 'eta'].includes(f) ? null : ''));
-      await t.q(`INSERT INTO packing_plan(batch, ${PLAN_FIELDS.join(', ')}, source, updated)
-        VALUES($1, ${PLAN_FIELDS.map((_, i) => '$' + (i + 2)).join(', ')}, $${n + 2}, $${n + 3})
-        ON CONFLICT(batch) DO UPDATE SET ${PLAN_FIELDS.map((f) => `${f} = excluded.${f}`).join(', ')},
-        source = excluded.source, updated = excluded.updated`, [String(r.batch).trim(), ...vals, src, fmt(now())]);
-    }
+    const gone = await t.q(`DELETE FROM packing_plan WHERE plan_date BETWEEN $1 AND $2
+      AND batch NOT IN (SELECT x->>'batch' FROM jsonb_array_elements($3::text::jsonb) x) RETURNING batch`, [dFrom, dTo, lines]);
+    removed = gone.length;
+    await t.q(`INSERT INTO packing_plan(batch, ${cols}, source, updated)
+      SELECT batch, ${cols}, $2::text, $3::text FROM jsonb_populate_recordset(NULL::packing_plan, $1::text::jsonb)
+      ON CONFLICT(batch) DO UPDATE SET ${PLAN_FIELDS.map((f) => `${f} = excluded.${f}`).join(', ')},
+      source = excluded.source, updated = excluded.updated`, [lines, src, fmt(now())]);
   });
   return { imported: rows.length, removed };
 };
