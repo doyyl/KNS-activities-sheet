@@ -14,6 +14,7 @@ function wrap(s: any): Db {
 const db = wrap(sql);
 const env = {
   adminPin: Deno.env.get('ADMIN_PIN') || '',
+  planKey: Deno.env.get('PLAN_SYNC_KEY') || '',
   tzOffsetHours: Number(Deno.env.get('TZ_OFFSET_HOURS') || 7),
 };
 

@@ -14,6 +14,7 @@ const one = async (db: Db, text: string, params: unknown[] = []) => (await db.q(
 
 export interface Env {
   adminPin: string;          // supervisor password (Supabase secret ADMIN_PIN)
+  planKey?: string;          // daily plan sync (Supabase secret PLAN_SYNC_KEY); opens the plan import only
   tzOffsetHours: number;     // site clock, +7 for Bangkok
 }
 
@@ -980,7 +981,11 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
         },
       });
     } else if (admin[path]) {
-      await checkAdmin(db, env, req, q);
+      const key = req.headers.get('X-Plan-Key') || '';
+      const planSync = path === '/api/admin/plan/import' && !!env.planKey && sameText(key, env.planKey);
+      // A wrong sync key must not count as a wrong supervisor password, or it would lock the supervisors out.
+      if (key && !planSync) throw new ApiError(401, 'Wrong plan sync key');
+      if (!planSync) await checkAdmin(db, env, req, q);
       result = await admin[path](db, q, body);
     } else {
       throw new ApiError(404, 'Not found');

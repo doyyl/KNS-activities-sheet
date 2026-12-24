@@ -55,6 +55,18 @@ All commands run from this `cloud` folder. You don't need to install anything: `
    ```
    Employees keep their PINs but sign in once more. Stop using the office app after this.
 
+## Daily packing plan sync
+
+Every day at 06:30, 09:00 and 20:00 (Bangkok), a Claude cloud scheduled task downloads the monthly "Vanbox planning" workbooks from SharePoint (through the Microsoft
+365 connector) and runs `python3 app/tools/plan_import.py --daily <workbooks> --url https://mdc10-activity.vercel.app`.
+
+- `--months` prints which monthly workbooks are needed today. Around a month end that is two.
+- Only the plan from 3 days ago onwards is replaced. Stars and closed boxes stay. If a workbook is missing or its
+  columns changed, nothing is imported.
+- It signs in with `PLAN_SYNC_KEY`, which can only import the plan. The same value is set as a Supabase secret and as an
+  environment variable of the Claude cloud environment. To stop the sync's access, unset the Supabase secret.
+- The **Update plan** button still works for an update during the day.
+
 ## Changing things later
 
 - **Pages or config.json:** edit them in `app/`, run `tools/sync.sh`, then:

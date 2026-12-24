@@ -41,7 +41,7 @@ function parseMasterData(XLSX, wb) {
   const grid = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
   const h = grid.findIndex((r) => r.map(cellText).includes('Production line') && r.map(cellText).includes('Batch'));
   if (h < 0) throw new Error('Header row with "Production line" not found / ไม่พบหัวตาราง');
-  const head = grid[h].map(cellText);
+  const head = grid[h].map((v) => cellText(v).replace(/\s+/g, ' '));  // some headers have a line break inside
   const idx = {};
   for (const [k, label] of Object.entries(PLAN_COLS)) {
     idx[k] = head.indexOf(label);
